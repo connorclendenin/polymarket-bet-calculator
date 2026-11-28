@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 16.4518,
+  "balance": 23.0743,
   "bets": [
     {
       "id": "a1d8e5571e",
@@ -2658,10 +2658,10 @@
       "stake": 5.298,
       "shares": 6.6225,
       "placed_at": "2026-11-22T01:22:33.010055+00:00",
-      "status": "pending",
-      "settled_at": null,
-      "payout": null,
-      "pnl": null,
+      "status": "won",
+      "settled_at": "2026-11-28T13:15:28.419042+00:00",
+      "payout": 6.6225,
+      "pnl": 1.3245,
       "polymarket_url": "https://polymarket.com/event/cfb-tx-txam-2026-11-27"
     },
     {
