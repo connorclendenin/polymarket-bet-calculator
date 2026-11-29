@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 23.0743,
+  "balance": 35.3873,
   "bets": [
     {
       "id": "a1d8e5571e",
@@ -2680,10 +2680,10 @@
       "stake": 5.391,
       "shares": 6.2686,
       "placed_at": "2026-11-22T08:29:47.402162+00:00",
-      "status": "pending",
-      "settled_at": null,
-      "payout": null,
-      "pnl": null,
+      "status": "won",
+      "settled_at": "2026-11-29T02:00:53.980610+00:00",
+      "payout": 6.2686,
+      "pnl": 0.8776,
       "polymarket_url": "https://polymarket.com/event/cfb-duke-wake-2026-11-28"
     },
     {
@@ -2724,10 +2724,10 @@
       "stake": 5.44,
       "shares": 6.0444,
       "placed_at": "2026-11-27T13:55:30.398918+00:00",
-      "status": "pending",
-      "settled_at": null,
-      "payout": null,
-      "pnl": null,
+      "status": "won",
+      "settled_at": "2026-11-29T02:00:54.038074+00:00",
+      "payout": 6.0444,
+      "pnl": 0.6044,
       "polymarket_url": "https://polymarket.com/event/cfb-librty-msrst-2026-11-28"
     },
     {
