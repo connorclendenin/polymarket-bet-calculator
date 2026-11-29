@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 35.3873,
+  "balance": 36.2628,
   "bets": [
     {
       "id": "a1d8e5571e",
@@ -2746,11 +2746,33 @@
       "stake": 5.182,
       "shares": 6.169,
       "placed_at": "2026-11-28T04:14:27.815924+00:00",
+      "status": "won",
+      "settled_at": "2026-11-29T10:13:34.183266+00:00",
+      "payout": 6.169,
+      "pnl": 0.987,
+      "polymarket_url": "https://polymarket.com/event/cfb-tenn-vand-2026-11-28"
+    },
+    {
+      "id": "86731af3de",
+      "event_id": "1444941",
+      "league": "cfb",
+      "title": "San Diego State vs. Boise State",
+      "outcome": "Boise State",
+      "settlement_key": "Boise State",
+      "token_id": null,
+      "signal_type": "lock",
+      "game_start": "2026-12-05T01:00:00+00:00",
+      "basis": "pregame",
+      "confidence": 0.8333,
+      "price": 0.88,
+      "stake": 5.2935,
+      "shares": 6.0153,
+      "placed_at": "2026-11-29T10:13:34.409354+00:00",
       "status": "pending",
       "settled_at": null,
       "payout": null,
       "pnl": null,
-      "polymarket_url": "https://polymarket.com/event/cfb-tenn-vand-2026-11-28"
+      "polymarket_url": "https://polymarket.com/event/cfb-sdst-boise-2026-12-04"
     }
   ]
 }
