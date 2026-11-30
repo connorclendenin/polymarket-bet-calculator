@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 79.304,
+  "balance": 86.18,
   "bets": [
     {
       "id": "d6a641b966",
@@ -1052,10 +1052,10 @@
       "stake": 5.0195,
       "shares": 6.876,
       "placed_at": "2026-11-17T08:17:34.879046+00:00",
-      "status": "pending",
-      "settled_at": null,
-      "payout": null,
-      "pnl": null,
+      "status": "won",
+      "settled_at": "2026-11-30T00:54:46.124177+00:00",
+      "payout": 6.876,
+      "pnl": 1.8565,
       "polymarket_url": "https://polymarket.com/event/nfl-sea-sf-2026-11-29"
     }
   ]
