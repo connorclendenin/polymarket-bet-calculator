@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 43.1505,
+  "balance": 49.1658,
   "bets": [
     {
       "id": "a1d8e5571e",
@@ -2768,10 +2768,10 @@
       "stake": 5.2935,
       "shares": 6.0153,
       "placed_at": "2026-11-29T10:13:34.409354+00:00",
-      "status": "pending",
-      "settled_at": null,
-      "payout": null,
-      "pnl": null,
+      "status": "won",
+      "settled_at": "2026-12-05T13:50:59.947680+00:00",
+      "payout": 6.0153,
+      "pnl": 0.7218,
       "polymarket_url": "https://polymarket.com/event/cfb-sdst-boise-2026-12-04"
     }
   ]
