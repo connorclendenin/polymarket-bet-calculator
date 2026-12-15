@@ -296,6 +296,17 @@ main {
 }
 .confidence-label { font-size: 9px; color: var(--text-faint-solid); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 5px; font-weight: 700; }
 
+.parlay-heading { font-size: 14px; font-weight: 800; margin: 18px 0 10px; }
+.parlay-heading:first-child { margin-top: 0; }
+.parlay-summary {
+  display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;
+}
+.parlay-summary-metric {
+  flex: 1 1 140px; text-align: center; padding: 10px 8px; border-radius: var(--radius);
+  background: var(--surface-raised, var(--surface)); border: 1px solid var(--border);
+}
+.parlay-summary-metric .confidence-pct { border-color: var(--border-strong); min-width: 0; width: 100%; }
+
 .stake-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; }
 .stake-note, .position-note {
   font-size: 10.5px; font-weight: 800; border-radius: 5px; padding: 3px 8px;

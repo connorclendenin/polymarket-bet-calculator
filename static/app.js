@@ -5,6 +5,24 @@ let refreshTimer = null;
 let latestGames = [];
 let latestPaperSummary = null;
 
+// Connor's explicit ask: NBA/NFL/CFB are the leagues he actually bets, so
+// they get their own quick-scan board near the top of the page in addition
+// to showing in the full Games grid below.
+const PRIORITY_LEAGUES = new Set(["nba", "nfl", "cfb"]);
+
+function sortByGameStart(rows) {
+  // Chronological, soonest first — a live game's game_start is already in
+  // the past, so live games naturally sort to the very top. Rows with no
+  // parseable start time sort last rather than first.
+  return rows.slice().sort((a, b) => {
+    const ta = Date.parse(a.game_start);
+    const tb = Date.parse(b.game_start);
+    const va = Number.isNaN(ta) ? Infinity : ta;
+    const vb = Number.isNaN(tb) ? Infinity : tb;
+    return va - vb;
+  });
+}
+
 function pct(p) {
   return p === null || p === undefined ? "—" : `${Math.round(p * 100)}%`;
 }
@@ -519,6 +537,143 @@ function renderFilteredGames() {
   filtered.forEach((row) => grid.appendChild(renderGameCard(row, template)));
 }
 
+function renderPriorityGames(games) {
+  const panel = document.getElementById("priority-panel");
+  const navLink = document.getElementById("nav-priority");
+  const priorityGames = games.filter((row) => PRIORITY_LEAGUES.has(row.league));
+
+  const visible = priorityGames.length > 0;
+  if (panel) panel.hidden = !visible;
+  if (navLink) navLink.hidden = !visible;
+  if (!visible) return;
+
+  const grid = document.getElementById("priority-grid");
+  const template = document.getElementById("game-card-template");
+  grid.innerHTML = "";
+  priorityGames.forEach((row) => grid.appendChild(renderGameCard(row, template)));
+}
+
+// ---------- Parlay builder ----------
+// Connor's explicit ask: a 5- and 10-leg parlay "that may hit", pulling in
+// everything available. Polymarket doesn't list individual player-prop
+// markets at all (checked directly against the live order book while
+// building the NFL totals feature — every NFL market beyond moneyline is a
+// team/game-level total, not a player stat), so "everything" here means
+// every real signal this app actually produces: underdog/lock moneylines
+// plus NFL game/team totals — not a fabricated player-stat leg that has no
+// real market behind it.
+
+function collectParlayLegs(games) {
+  const legs = [];
+  for (const row of games) {
+    const candidates = [];
+    if (row.underdog_bet) {
+      const s = row.underdog_bet;
+      candidates.push({
+        confidence: s.confidence,
+        price: s.market_price,
+        multiplier: s.payout_multiplier,
+        pickLabel: `${s.outcome} ML (underdog)`,
+        row,
+      });
+    }
+    if (row.lock) {
+      const s = row.lock;
+      candidates.push({
+        confidence: s.confidence,
+        price: s.market_price,
+        multiplier: s.payout_multiplier,
+        pickLabel: `${s.outcome} ML (lock)`,
+        row,
+      });
+    }
+    if (row.prop_bet) {
+      const p = row.prop_bet;
+      candidates.push({
+        confidence: p.model_prob,
+        price: p.market_price,
+        multiplier: p.market_price > 0 ? 1 / p.market_price : null,
+        pickLabel: `${p.team || "Game"} total ${p.side} ${p.line}`,
+        row,
+      });
+    }
+    if (!candidates.length) continue;
+    // One leg per game, whichever signal is strongest here — keeps every
+    // leg in the parlay tied to a different game, so the combined
+    // probability below (a straight product) isn't silently overstated by
+    // two correlated markets on the same outcome.
+    candidates.sort((a, b) => b.confidence - a.confidence);
+    legs.push(candidates[0]);
+  }
+  legs.sort((a, b) => b.confidence - a.confidence);
+  return legs;
+}
+
+function parlayLegCard(leg) {
+  const r = leg.row;
+  return `
+    <div class="opp-card">
+      <div>
+        <div class="matchup">${r.title}</div>
+        <div class="sub">${r.league.toUpperCase()} · ${fmtTime(r.game_start)} · ${leg.pickLabel} @ ${pct(leg.price)}</div>
+      </div>
+      <div class="confidence-block">
+        <div class="confidence-pct">${pct(leg.confidence)}</div>
+        <div class="confidence-label">model confidence</div>
+      </div>
+      <div class="metric good">${leg.multiplier ? leg.multiplier.toFixed(2) + "x" : "—"}</div>
+      <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
+    </div>`;
+}
+
+function buildParlayBlock(legs, legCount, stake) {
+  const chosen = legs.slice(0, legCount);
+  if (chosen.length < legCount) {
+    return `<div class="empty-state">Only ${chosen.length} independent game${chosen.length === 1 ? "" : "s"} with a real signal right now — not enough for a ${legCount}-leg parlay yet.</div>`;
+  }
+  const combinedProb = chosen.reduce((p, l) => p * l.confidence, 1);
+  const combinedMultiplier = chosen.reduce(
+    (p, l) => p * (l.multiplier || (l.price > 0 ? 1 / l.price : 1)),
+    1
+  );
+  const payout = stake * combinedMultiplier;
+  return `
+    <div class="parlay-summary">
+      <div class="parlay-summary-metric">
+        <div class="confidence-pct">${pct(combinedProb)}</div>
+        <div class="confidence-label">chance all ${legCount} hit</div>
+      </div>
+      <div class="parlay-summary-metric">
+        <div class="confidence-pct">${combinedMultiplier.toFixed(1)}x</div>
+        <div class="confidence-label">combined payout</div>
+      </div>
+      <div class="parlay-summary-metric">
+        <div class="confidence-pct">$${payout.toFixed(2)}</div>
+        <div class="confidence-label">on a $${stake.toFixed(0)} stake</div>
+      </div>
+    </div>
+    <div class="opp-list">${chosen.map(parlayLegCard).join("")}</div>`;
+}
+
+function renderParlays(games) {
+  const panel = document.getElementById("parlay-panel");
+  const navLink = document.getElementById("nav-parlay");
+  const legs = collectParlayLegs(games);
+
+  const visible = legs.length > 0;
+  if (panel) panel.hidden = !visible;
+  if (navLink) navLink.hidden = !visible;
+  if (!visible) return;
+
+  const body = document.getElementById("parlay-body");
+  const stake = 5;
+  body.innerHTML = `
+    <h3 class="parlay-heading">5-leg <span class="hint">top 5 picks across today's games</span></h3>
+    ${buildParlayBlock(legs, 5, stake)}
+    <h3 class="parlay-heading">10-leg <span class="hint">top 10 picks across today's games</span></h3>
+    ${buildParlayBlock(legs, 10, stake)}`;
+}
+
 function buildBalanceChart(history) {
   if (history.length < 2) {
     return '<div class="empty-state">No settled bets yet — the chart fills in as games finish.</div>';
@@ -743,8 +898,10 @@ async function refreshScan() {
     setSectionVisible("prop-panel", "nav-prop", props.length > 0);
     if (props.length) renderOppList("prop-list", props, propCard);
 
-    latestGames = data.games || [];
+    latestGames = sortByGameStart(data.games || []);
     renderFilteredGames();
+    renderPriorityGames(latestGames);
+    renderParlays(latestGames);
 
     document.getElementById("last-updated").textContent = data.scan_computed_at
       ? `data as of ${fmtTime(data.scan_computed_at)} (updated every 5 min)`

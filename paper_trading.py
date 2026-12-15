@@ -174,7 +174,16 @@ MIN_SEGMENT_SAMPLES = 10
 # underdog) for exactly that reason. ROI already nets out each segment's
 # own breakeven price, so it scales correctly for underdogs and locks
 # alike without needing to know what "normal" looks like for either.
+#
+# Originally scaled off each segment's ALL-TIME cumulative ROI — flagged
+# as a design gap 2026-11-07 and fixed 2026-12-15: cumulative ROI reacts
+# far too slowly to a hot segment going cold (confirmed in practice: NBA
+# underdog rode a hot streak's inflated all-time ROI into oversized stakes
+# right as it flipped to a real 7-for-9 losing streak). ROI is now
+# computed only from each segment's most recent ADAPTIVE_WINDOW settled
+# bets, so sizing tracks recent form instead of ancient history.
 ADAPTIVE_MIN_SAMPLES = 5
+ADAPTIVE_WINDOW = 15  # most recent settled bets per segment the stake sizing looks at
 ADAPTIVE_MIN_STAKE_MULT = 0.4
 ADAPTIVE_MAX_STAKE_MULT = 1.75
 
@@ -183,23 +192,38 @@ def _flat_stake(state, signal, row, signal_type):
     return FLAT_STAKE
 
 
+def _recent_segment_roi(settled, signal_type, league):
+    """Same per-segment ROI _segment_performance reports, but only over
+    that segment's most recent ADAPTIVE_WINDOW settled bets — see
+    ADAPTIVE_WINDOW above for why recency, not all-time history, is what
+    stake sizing should track. Returns (count, roi_pct); roi_pct is None
+    with nothing staked (shouldn't happen for a real settled bet, but
+    mirrors _segment_performance's own guard)."""
+    segment_bets = sorted(
+        (b for b in settled if b["signal_type"] == signal_type and b["league"] == league),
+        key=lambda b: b["settled_at"],
+    )[-ADAPTIVE_WINDOW:]
+    if not segment_bets:
+        return 0, None
+    pnl = sum(b["pnl"] for b in segment_bets)
+    staked = sum(b["stake"] for b in segment_bets)
+    roi_pct = round(pnl / staked * 100, 2) if staked else None
+    return len(segment_bets), roi_pct
+
+
 def _adaptive_stake(state, signal, row, signal_type):
-    """Learns from this account's settled history by scaling the stake to
-    how well this exact (signal_type, league) segment has performed so
-    far, before a confirmed loser gets fully paused upstream
-    (_run_strategy's MIN_SEGMENT_SAMPLES gate)."""
+    """Learns from this account's RECENT settled history by scaling the
+    stake to how well this exact (signal_type, league) segment has
+    performed over its last ADAPTIVE_WINDOW settled bets, before a
+    confirmed loser gets fully paused upstream (_run_strategy's
+    MIN_SEGMENT_SAMPLES gate, which still looks at all-time history —
+    pausing a real loser should never un-pause just because its most
+    recent handful of bets happened to go well)."""
     settled = [b for b in state["bets"] if b["status"] != "pending"]
-    segment = next(
-        (
-            s
-            for s in _segment_performance(settled)
-            if s["signal_type"] == signal_type and s["league"] == row["league"]
-        ),
-        None,
-    )
-    if segment is None or segment["count"] < ADAPTIVE_MIN_SAMPLES or segment["roi_pct"] is None:
+    count, roi_pct = _recent_segment_roi(settled, signal_type, row["league"])
+    if count < ADAPTIVE_MIN_SAMPLES or roi_pct is None:
         return FLAT_STAKE
-    roi_fraction = segment["roi_pct"] / 100  # e.g. +75.0 -> 0.75
+    roi_fraction = roi_pct / 100  # e.g. +75.0 -> 0.75
     multiplier = max(ADAPTIVE_MIN_STAKE_MULT, min(ADAPTIVE_MAX_STAKE_MULT, 1.0 + roi_fraction))
     return round(FLAT_STAKE * multiplier, 4)
 

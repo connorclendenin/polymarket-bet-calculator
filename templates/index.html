@@ -40,6 +40,8 @@
 
     <nav class="section-nav" id="section-nav">
       <div class="nav-links">
+        <a href="#priority-panel" class="nav-link" id="nav-priority" hidden>NBA/NFL/CFB</a>
+        <a href="#parlay-panel" class="nav-link" id="nav-parlay" hidden>Parlay builder</a>
         <a href="#us-account-panel" class="nav-link" id="nav-us-account" hidden>My account</a>
         <a href="#tracker-panel" class="nav-link" id="nav-tracker" hidden>Live tracker</a>
         <a href="#underdog-panel" class="nav-link" id="nav-underdog" hidden>Underdogs</a>
@@ -76,6 +78,12 @@
       {% endif %}
     </section>
 
+    <section class="panel" id="priority-panel" hidden>
+      <h2>NBA · NFL · CFB <span class="hint">sorted by start time</span></h2>
+      <p class="panel-sub">Just the leagues you actually bet, soonest game first, with model confidence for each side front and center — everything else below still has every league, this is the quick-scan version.</p>
+      <div id="priority-grid" class="games-grid"></div>
+    </section>
+
     <section class="panel" id="us-account-panel" hidden>
       <h2>My polymarket.us account <span class="hint">(read-only, your own API key)</span></h2>
       <p class="panel-sub">Your real balances and positions, read via your own authenticated API key — never your wallet or any other credential.</p>
@@ -110,6 +118,12 @@
       <h2>Paper trading — model accuracy test</h2>
       <p class="panel-sub">Three independent $100 simulated bankrolls, settled against the real game result: <strong>underdogs</strong> (only "Smart underdog" signals, flat $5 stake), <strong>locks</strong> (only "Lock" signals — a pregame bet sizes the same learned way as combined, but it holds off on a live game until the price has dropped 3+ cents from where it first traded, then bets a flat $5 on that dip rather than the learned size), and <strong>combined</strong> (both signal types, stake sizing learns from this account's own settled history — a bet type/league that's been winning gets a bigger stake next time, one that's been losing gets smaller, before a confirmed loser gets paused outright). All three bet on the soonest-starting eligible game first, so results come back fast rather than sitting on far-future games. Scoped to NFL, CFB, NBA, and CBB only — the sports actually traded here; MLB/NHL signals still show elsewhere in the app but no new paper bets are placed in them. This exists to measure both whether the model's confidence is calibrated and, over time, which approach — and whether adapting at all — actually holds up. No real money or orders are ever involved.</p>
       <div id="paper-body">Loading…</div>
+    </section>
+
+    <section class="panel" id="parlay-panel" hidden>
+      <h2>Parlay builder <span class="hint">speculative — long shots, not picks</span></h2>
+      <p class="panel-sub">The model's single highest-confidence pick from each game (moneyline underdog/lock signals, plus NFL game/team totals — Polymarket doesn't list individual player-prop markets at all, so a real "player stats" leg isn't available here), one leg per game to keep the combined odds honest. A 5- and 10-leg combo built from today's best-looking legs, with the real compounded probability shown plainly — parlays are long-shot, high-variance bets by nature, not a confident recommendation.</p>
+      <div id="parlay-body"></div>
     </section>
 
     <section class="panel" id="arb-panel">
