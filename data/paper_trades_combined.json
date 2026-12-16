@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 49.1658,
+  "balance": 44.2028,
   "bets": [
     {
       "id": "a1d8e5571e",
@@ -2773,6 +2773,28 @@
       "payout": 6.0153,
       "pnl": 0.7218,
       "polymarket_url": "https://polymarket.com/event/cfb-sdst-boise-2026-12-04"
+    },
+    {
+      "id": "52ede8196a",
+      "event_id": "1542067",
+      "league": "cfb",
+      "title": "Liberty vs. New Mexico",
+      "outcome": "Liberty",
+      "settlement_key": "Liberty",
+      "token_id": null,
+      "signal_type": "lock",
+      "game_start": "2026-12-24T02:00:00+00:00",
+      "basis": "pregame",
+      "confidence": 0.7301,
+      "price": 0.61,
+      "stake": 4.963,
+      "shares": 8.1361,
+      "placed_at": "2026-12-16T07:53:31.151928+00:00",
+      "status": "pending",
+      "settled_at": null,
+      "payout": null,
+      "pnl": null,
+      "polymarket_url": "https://polymarket.com/event/cfb-librty-nmx-2026-12-23"
     }
   ]
 }
