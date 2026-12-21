@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 44.2028,
+  "balance": 34.2768,
   "bets": [
     {
       "id": "a1d8e5571e",
@@ -2795,6 +2795,50 @@
       "payout": null,
       "pnl": null,
       "polymarket_url": "https://polymarket.com/event/cfb-librty-nmx-2026-12-23"
+    },
+    {
+      "id": "aba5122f22",
+      "event_id": "1599197",
+      "league": "cfb",
+      "title": "Florida vs. Nebraska",
+      "outcome": "Florida",
+      "settlement_key": "Florida",
+      "token_id": null,
+      "signal_type": "lock",
+      "game_start": "2026-12-31T17:00:00+00:00",
+      "basis": "pregame",
+      "confidence": 0.7774,
+      "price": 0.58,
+      "stake": 4.963,
+      "shares": 8.5569,
+      "placed_at": "2026-12-21T23:39:19.515216+00:00",
+      "status": "pending",
+      "settled_at": null,
+      "payout": null,
+      "pnl": null,
+      "polymarket_url": "https://polymarket.com/event/cfb-fl-nebr-2026-12-31"
+    },
+    {
+      "id": "71b44fdc97",
+      "event_id": "1599204",
+      "league": "cfb",
+      "title": "Oklahoma vs. Wisconsin",
+      "outcome": "Oklahoma",
+      "settlement_key": "Oklahoma",
+      "token_id": null,
+      "signal_type": "lock",
+      "game_start": "2027-01-02T17:00:00+00:00",
+      "basis": "pregame",
+      "confidence": 0.7301,
+      "price": 0.6,
+      "stake": 4.963,
+      "shares": 8.2717,
+      "placed_at": "2026-12-21T23:39:19.515336+00:00",
+      "status": "pending",
+      "settled_at": null,
+      "payout": null,
+      "pnl": null,
+      "polymarket_url": "https://polymarket.com/event/cfb-okl-wisc-2027-01-02"
     }
   ]
 }
