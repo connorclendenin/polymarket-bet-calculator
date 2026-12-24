@@ -2790,10 +2790,10 @@
       "stake": 4.963,
       "shares": 8.1361,
       "placed_at": "2026-12-16T07:53:31.151928+00:00",
-      "status": "pending",
-      "settled_at": null,
-      "payout": null,
-      "pnl": null,
+      "status": "lost",
+      "settled_at": "2026-12-24T09:55:17.041792+00:00",
+      "payout": 0.0,
+      "pnl": -4.963,
       "polymarket_url": "https://polymarket.com/event/cfb-librty-nmx-2026-12-23"
     },
     {
