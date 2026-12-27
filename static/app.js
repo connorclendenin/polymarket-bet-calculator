@@ -230,7 +230,7 @@ function stakeAndPositionNote(r, signal) {
   const parts = [];
   if (signal.suggested_stake !== undefined) {
     parts.push(`<span class="stake-note">Suggested stake: $${signal.suggested_stake.toFixed(2)} (${(signal.suggested_stake_pct * 100).toFixed(1)}% of buying power)</span>`);
-  } else if (r.balance_too_low) {
+  } else if (r.balance_too_low && signal !== r.confident_pick) {
     parts.push(`<span class="stake-note muted">Balance too low to size a stake</span>`);
   }
   if (r.your_position) {
