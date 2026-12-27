@@ -46,7 +46,6 @@
         <a href="#tracker-panel" class="nav-link" id="nav-tracker" hidden>Live tracker</a>
         <a href="#underdog-panel" class="nav-link" id="nav-underdog" hidden>Underdogs</a>
         <a href="#lock-panel" class="nav-link" id="nav-lock" hidden>Locks</a>
-        <a href="#prop-panel" class="nav-link" id="nav-prop" hidden>Props</a>
         <a href="#paper-panel" class="nav-link">Paper trading</a>
         <a href="#arb-panel" class="nav-link">Arbitrage</a>
         {% if odds_configured %}<a href="#value-panel" class="nav-link">Value</a>{% endif %}
@@ -58,8 +57,8 @@
   </div>
 
   <div class="disclaimer">
-    Informational only, not financial advice. Model confidence % is a statistical estimate from
-    team performance data — not a guarantee. This tool never places trades; you execute
+    Informational only, not financial advice. Win chance comes from Polymarket and DraftKings
+    prices — not a guarantee. This tool never places trades; you execute
     everything yourself on Polymarket.
   </div>
 
@@ -80,7 +79,7 @@
 
     <section class="panel" id="priority-panel" hidden>
       <h2>NBA · NFL · CFB <span class="hint">sorted by start time</span></h2>
-      <p class="panel-sub">Just the leagues you actually bet, soonest game first, with model confidence for each side front and center — everything else below still has every league, this is the quick-scan version.</p>
+      <p class="panel-sub">NBA, NFL and CFB, soonest first. Win chance is Polymarket's price averaged with DraftKings' line when one is posted.</p>
       <div id="priority-grid" class="games-grid"></div>
     </section>
 
@@ -98,31 +97,25 @@
 
     <section class="panel live-panel" id="underdog-panel" hidden>
       <h2>Smart underdog bets</h2>
-      <p class="panel-sub">Underdogs (market price under 50%) whose model confidence sits well above that price — pre-game from season stats, live from the current score. Confidence shown is the model's win probability for that underdog, not a guarantee.</p>
+      <p class="panel-sub">Underdogs whose fair win chance (Polymarket averaged with DraftKings) is higher than the price plus the trading fee. Often empty, because the two usually agree to within a cent. This edge hasn't been shown to make money yet; paper trading is testing it.</p>
       <div id="underdog-list" class="opp-list"></div>
     </section>
 
     <section class="panel lock-panel" id="lock-panel" hidden>
       <h2>Locks</h2>
-      <p class="panel-sub">Favorites the model is highly confident in (80%+) that still pay a worthwhile multiplier — priced roughly $0.55-$0.90, not already bid up to a sure thing. Not a guarantee; "high confidence" isn't "certain."</p>
+      <p class="panel-sub">Favorites with an 80%+ fair win chance that still cost less than that after the fee. Often empty. An 80% favorite loses one time in five.</p>
       <div id="lock-list" class="opp-list"></div>
-    </section>
-
-    <section class="panel prop-panel" id="prop-panel" hidden>
-      <h2>Smart NFL prop bets <span class="hint">(NFL only)</span></h2>
-      <p class="panel-sub">Polymarket doesn't list individual player props — every NFL market beyond the game winner is a team/game-level total (game total, each team's total points). This projects each from the same season scoring data as the rest of the model (a team's typical points scored, averaged with its opponent's typical points allowed) and flags the posted line when the model's probability diverges meaningfully from the market's price. A simplified heuristic, not a trained model — treat it as a prompt to look closer, not a bet to place blind.</p>
-      <div id="prop-list" class="opp-list"></div>
     </section>
 
     <section class="panel paper-panel" id="paper-panel">
       <h2>Paper trading — model accuracy test</h2>
-      <p class="panel-sub">Three independent $100 simulated bankrolls, settled against the real game result: <strong>underdogs</strong> (only "Smart underdog" signals, flat $5 stake), <strong>locks</strong> (only "Lock" signals — a pregame bet sizes the same learned way as combined, but it holds off on a live game until the price has dropped 3+ cents from where it first traded, then bets a flat $5 on that dip rather than the learned size), and <strong>combined</strong> (both signal types, stake sizing learns from this account's own settled history — a bet type/league that's been winning gets a bigger stake next time, one that's been losing gets smaller, before a confirmed loser gets paused outright). All three bet on the soonest-starting eligible game first, so results come back fast rather than sitting on far-future games. Scoped to NFL, CFB, NBA, and CBB only — the sports actually traded here; MLB/NHL signals still show elsewhere in the app but no new paper bets are placed in them. This exists to measure both whether the model's confidence is calibrated and, over time, which approach — and whether adapting at all — actually holds up. No real money or orders are ever involved.</p>
+      <p class="panel-sub">Three independent $100 simulated bankrolls, settled against the real game result: <strong>underdogs</strong> (only "Smart underdog" signals, flat $5 stake), <strong>locks</strong> (only "Lock" signals — a pregame bet sizes the same learned way as combined, but it holds off on a live game until the price has dropped 3+ cents from where it first traded, then bets a flat $5 on that dip rather than the learned size), and <strong>combined</strong> (both signal types, stake sizing learns from this account's own settled history — a bet type/league that's been winning gets a bigger stake next time, one that's been losing gets smaller, before a confirmed loser gets paused outright). All three bet on the soonest-starting eligible game first, so results come back fast rather than sitting on far-future games. Scoped to NFL, CFB, NBA, and CBB only — the sports actually traded here; MLB/NHL signals still show elsewhere in the app but no new paper bets are placed in them. Every bet pays the real trading fee. Bets since Dec 27, 2026 use the market-based model, and only those count toward pausing and stake sizing. This exists to measure both whether the win chances are calibrated and, over time, which approach — and whether adapting at all — actually holds up. No real money or orders are ever involved.</p>
       <div id="paper-body">Loading…</div>
     </section>
 
     <section class="panel" id="parlay-panel" hidden>
-      <h2>Parlay builder <span class="hint">speculative — long shots, not picks</span></h2>
-      <p class="panel-sub">The model's single highest-confidence pick from each game (moneyline underdog/lock signals, plus NFL game/team totals — Polymarket doesn't list individual player-prop markets at all, so a real "player stats" leg isn't available here), one leg per game to keep the combined odds honest. A 5- and 10-leg combo built from today's best-looking legs, with the real compounded probability shown plainly — parlays are long-shot, high-variance bets by nature, not a confident recommendation.</p>
+      <h2>Parlay builder <span class="hint">likeliest winners, not value picks</span></h2>
+      <p class="panel-sub">The likeliest winners over the next few days, one per game, with the chance they all hit. These maximize the chance of hitting, not value: the average return is below what you stake, and Polymarket charges more on parlays than on single bets.</p>
       <div id="parlay-body"></div>
     </section>
 

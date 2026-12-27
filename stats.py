@@ -1,18 +1,9 @@
-"""Stats-based confidence model.
+"""Team season stats and live scores from ESPN's public endpoints (keyless).
 
-Builds a win-probability estimate per team from real season data (record,
-home/road splits, recent form, scoring margin) pulled from ESPN's public
-scoreboard/schedule endpoints (keyless). This is a transparent heuristic
-model, not a trained machine-learning model — the formulas are documented
-inline so the numbers are explainable, not a black box.
-
-Covers the four leagues with small, stable rosters where ESPN team ids can
-be reliably mapped (NFL, NBA, MLB, NHL). CFB/CBB have hundreds of teams and
-aren't mapped here, so those leagues fall back to Polymarket's own
-season-record field only (see `simple_confidence`).
+Context only: the win probability comes from market prices (fairvalue.py),
+because adding these stats made it less accurate.
 """
 
-import math
 import re
 from datetime import datetime, timezone
 
@@ -28,15 +19,6 @@ ESPN_SPORT_PATH = {
     "mlb": "baseball/mlb",
     "nhl": "hockey/nhl",
 }
-
-# Periods per regulation game, used to approximate how much of the game is
-# left. Overtime periods just get clamped to "nearly done" rather than
-# modeled exactly.
-TOTAL_PERIODS = {"nfl": 4, "nba": 4, "mlb": 9, "nhl": 3}
-
-# How many points/goals/runs typically separate a near-even game from a
-# comfortable one, per league. Tunable heuristic, not fit to historical data.
-MARGIN_SCALE = {"nfl": 7.0, "nba": 8.0, "mlb": 1.5, "nhl": 1.3}
 
 _cache = TTLCache()
 _TEAMS_TTL = 86400
@@ -223,83 +205,6 @@ def team_profile(league, espn_team_id):
     }
 
 
-def _log5(p_a, p_b):
-    """Bill James' log5 formula: win probability for A over B given each
-    team's context win percentage against a league-average opponent."""
-    denom = p_a + p_b - 2 * p_a * p_b
-    if denom <= 0:
-        return 0.5
-    return (p_a - p_a * p_b) / denom
-
-
-def _context_win_pct(profile, is_home):
-    split = profile["home_win_pct"] if is_home else profile["away_win_pct"]
-    components = [(profile["season_win_pct"], 0.5)]
-    if split is not None:
-        components.append((split, 0.3))
-    if profile["last10_win_pct"] is not None:
-        components.append((profile["last10_win_pct"], 0.2))
-    total_weight = sum(w for _, w in components)
-    blended = sum(p * w for p, w in components) / total_weight
-    return min(max(blended, 0.03), 0.97)  # clamp away from 0/1 so log5 stays finite
-
-
-def matchup_confidence(league, home_profile, away_profile):
-    """Stats-based win probability for (home, away), independent of
-    Polymarket's price — built purely from each team's own performance."""
-    p_home = _context_win_pct(home_profile, is_home=True)
-    p_away = _context_win_pct(away_profile, is_home=False)
-    log5_home = _log5(p_home, p_away)
-
-    scale = MARGIN_SCALE.get(league, 5.0)
-    margin_diff = home_profile["avg_margin"] - away_profile["avg_margin"]
-    margin_prob_home = 1.0 / (1.0 + math.exp(-margin_diff / scale))
-
-    combined_home = 0.6 * log5_home + 0.4 * margin_prob_home
-    combined_home = min(max(combined_home, 0.02), 0.98)
-    return combined_home, 1 - combined_home
-
-
-def simple_confidence(home_record, away_record):
-    """Fallback for leagues without an ESPN mapping (CFB/CBB), or when the
-    full model has no usable data: log5 off Polymarket's own season W-L
-    record string alone, e.g. '5-2-0'. Returns (None, None) when NEITHER
-    team has a usable record (e.g. season hasn't started) rather than
-    quietly defaulting to an uninformative 50/50 that would look like a
-    real signal."""
-
-    def parse_pct(record):
-        if not record:
-            return None
-        parts = re.findall(r"\d+", record)
-        if len(parts) < 2:
-            return None
-        wins, losses = int(parts[0]), int(parts[1])
-        ties = int(parts[2]) if len(parts) > 2 else 0
-        total = wins + losses + ties
-        if total == 0:
-            return None
-        return min(max((wins + 0.5 * ties) / total, 0.03), 0.97)
-
-    p_home = parse_pct(home_record)
-    p_away = parse_pct(away_record)
-    if p_home is None and p_away is None:
-        return None, None
-    p_home = p_home if p_home is not None else 0.5
-    p_away = p_away if p_away is not None else 0.5
-    home_prob = _log5(p_home, p_away)
-    return home_prob, 1 - home_prob
-
-
-def _sigmoid(x):
-    return 1.0 / (1.0 + math.exp(-x))
-
-
-def _logit(p):
-    p = min(max(p, 1e-6), 1 - 1e-6)
-    return math.log(p / (1 - p))
-
-
 _PLAY_FEED_TTL = 15  # genuinely live tracking wants fresher data than the 20s scoreboard poll
 
 
@@ -363,59 +268,3 @@ def fetch_live_play_feed(league, espn_event_id):
 
     _cache.set(cache_key, feed, _PLAY_FEED_TTL)
     return feed
-
-
-def live_win_prob(league, pregame_prob, score_for, score_against, period):
-    """Heuristic live win-probability estimate: blends the pregame model
-    with the current score, weighting the score more heavily as the game
-    progresses. This is an approximation, not a trained in-game model —
-    treat it as a rough signal, not a precise probability."""
-    total_periods = TOTAL_PERIODS.get(league, 4)
-    period = period or 1
-    elapsed = min(0.97, max(0.0, (period - 1 + 0.5) / total_periods))
-
-    scale = MARGIN_SCALE.get(league, 5.0)
-    score_diff = (score_for or 0) - (score_against or 0)
-    elapsed_weight = 0.5 + 1.5 * elapsed  # same score matters more as the clock runs down
-    score_logit = (score_diff / scale) * elapsed_weight
-
-    pregame_logit = _logit(pregame_prob)
-    combined_logit = pregame_logit * (1 - elapsed) + score_logit
-    return _sigmoid(combined_logit)
-
-
-# --- Game/team totals (O/U) projection ---
-#
-# Standard sports-betting projection technique: a team's expected points is
-# the average of (how many points it usually scores) and (how many points
-# its opponent usually allows). Summing both teams' expected points gives
-# the game total. Turning "projected total vs. a specific O/U line" into a
-# probability uses a Normal approximation around that projection — the
-# standard deviations below are reasonable, commonly-cited figures for NFL
-# scoring variance, not fit to this app's own data, so treat the resulting
-# probabilities as a heuristic estimate, same spirit as the live win-prob
-# model above.
-GAME_TOTAL_STDEV = 13.5
-TEAM_TOTAL_STDEV = 10.0
-
-
-def project_team_points(team_profile, opponent_profile):
-    return (team_profile["avg_points_for"] + opponent_profile["avg_points_against"]) / 2
-
-
-def project_game_total(home_profile, away_profile):
-    home_pts = project_team_points(home_profile, away_profile)
-    away_pts = project_team_points(away_profile, home_profile)
-    return home_pts + away_pts
-
-
-def _normal_cdf(x, mean, stdev):
-    if stdev <= 0:
-        return 1.0 if x >= mean else 0.0
-    z = (x - mean) / (stdev * math.sqrt(2))
-    return 0.5 * (1 + math.erf(z))
-
-
-def prob_over(line, projected_mean, stdev):
-    """P(actual total > line) under a Normal(projected_mean, stdev) model."""
-    return 1 - _normal_cdf(line, projected_mean, stdev)

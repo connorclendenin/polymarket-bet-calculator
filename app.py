@@ -180,18 +180,6 @@ def _run_scan(leagues):
     games = polymarket.fetch_games(leagues)
     all_token_ids = [o["token_id"] for g in games for o in g["outcomes"]]
 
-    # NFL prop candidates need a real order-book price, not Gamma's often-stale
-    # snapshot (an untraded line sits at a meaningless ~50/50 default) — collect
-    # their tokens now so they ride along in this same batched CLOB call.
-    prop_candidates_by_event = {}
-    for game in games:
-        candidates = confidence.select_nfl_prop_candidates(game)
-        if candidates:
-            prop_candidates_by_event[game["event_id"]] = candidates
-            for c in candidates:
-                all_token_ids.append(c["line"]["over_token_id"])
-                all_token_ids.append(c["line"]["under_token_id"])
-
     books = polymarket.fetch_books(all_token_ids)
 
     odds_by_league = {}
@@ -217,15 +205,12 @@ def _run_scan(leagues):
         _attach_value_bets(row, game, odds_by_league.get(game["league"]))
         try:
             confidence.attach_model_confidence(row, game)
-            confidence.attach_live_estimate(row, game)
+            confidence.attach_live_score(row, game)
             confidence.attach_underdog_bet(row)
             confidence.attach_lock(row)
             confidence.attach_bet_sizing(row, buying_power)
             confidence.attach_your_position(row, game, us_positions)
             confidence.attach_position_tracker(row)
-            confidence.attach_nfl_props(
-                row, game, prop_candidates_by_event.get(game["event_id"], []), books
-            )
         except Exception:
             pass  # stats model is best-effort; never let it break the scan
         rows.append(row)
@@ -237,13 +222,11 @@ def _ranked_signal_lists(rows):
     value_rows = [r for r in rows if r["value_bets"]]
     underdog_rows = [r for r in rows if r.get("underdog_bet")]
     lock_rows = [r for r in rows if r.get("lock")]
-    prop_rows = [r for r in rows if r.get("prop_bet")]
     arb_rows.sort(key=lambda r: r["arbitrage"]["edge_dollars"], reverse=True)
     value_rows.sort(key=lambda r: max(b["edge"] for b in r["value_bets"]), reverse=True)
     underdog_rows.sort(key=lambda r: r["underdog_bet"]["edge"], reverse=True)
     lock_rows.sort(key=lambda r: r["lock"]["confidence"], reverse=True)
-    prop_rows.sort(key=lambda r: r["prop_bet"]["edge"], reverse=True)
-    return arb_rows, value_rows, underdog_rows, lock_rows, prop_rows
+    return arb_rows, value_rows, underdog_rows, lock_rows
 
 
 @app.route("/api/scan")
@@ -274,7 +257,7 @@ def api_scan():
             # 500 and a blank screen.
             return jsonify({"error": f"scan failed: {exc}", "games": []}), 502
 
-    arb_rows, value_rows, underdog_rows, lock_rows, prop_rows = _ranked_signal_lists(rows)
+    arb_rows, value_rows, underdog_rows, lock_rows = _ranked_signal_lists(rows)
 
     response = {
         "games": rows,
@@ -282,7 +265,6 @@ def api_scan():
         "value_opportunities": value_rows,
         "underdog_opportunities": underdog_rows,
         "lock_opportunities": lock_rows,
-        "prop_opportunities": prop_rows,
         "odds_configured": oddsapi.is_configured(),
         "game_count": len(rows),
     }
@@ -301,7 +283,7 @@ def api_paper():
         try:
             rows = _run_scan(None)  # always all leagues, regardless of UI filter
             paper_rows = paper_trading._restrict_to_paper_trading_leagues(rows)
-            _, _, underdog_rows, lock_rows, _ = _ranked_signal_lists(paper_rows)
+            _, _, underdog_rows, lock_rows = _ranked_signal_lists(paper_rows)
             paper_trading.run_all_strategies(paper_rows, underdog_rows, lock_rows)
         except Exception:
             pass  # placing new bets is best-effort; still report current state below

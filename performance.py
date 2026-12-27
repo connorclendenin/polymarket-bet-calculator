@@ -179,14 +179,13 @@ def build_us_pnl_summary(activities, cash, positions):
     open_value = sum(_money(p.get("cashValue")) for p in positions.values())
     open_cost = sum(_money(p.get("cost")) for p in positions.values())
     equity = cash + open_value
-    own_money = totals["deposits"] - totals["withdrawals"]
+    net_in = totals["deposits"] - totals["withdrawals"] + totals["bonuses"]
     summary = {
         **totals,
         "cash": cash,
         "open_value": open_value,
         "open_pnl": open_value - open_cost,
         "equity": equity,
-        "betting_pnl": equity - own_money - totals["bonuses"],
-        "own_money_pnl": equity - own_money,
+        "betting_pnl": equity - net_in,
     }
     return {k: round(v, 2) for k, v in summary.items()}

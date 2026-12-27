@@ -1,5 +1,4 @@
 import json
-import re
 import time
 from datetime import datetime, timezone
 
@@ -198,56 +197,10 @@ def fetch_games(leagues=None):
                     ],
                 }
 
-            if league == "nfl":
-                game["totals"] = _extract_total_lines(markets, "totals")
-                game["team_totals"] = {
-                    name: _extract_total_lines(markets, "team_totals", team_label=name)
-                    for name in outcomes
-                }
-
             games.append(game)
 
     games.sort(key=lambda g: g["game_start"])
     return games
-
-
-def _extract_total_lines(markets, sports_market_type, team_label=None):
-    """Pulls every Over/Under line for a totals or team_totals market set
-    (Polymarket lists one binary market per line, e.g. "O/U 46.5") into a
-    list of {line, over_token_id, under_token_id, over_price, under_price}.
-    team_label filters to one team's totals when given (team_totals covers
-    both teams in one flat list, distinguished only by question text).
-    """
-    lines = []
-    for m in markets:
-        if m.get("sportsMarketType") != sports_market_type or not m.get("active"):
-            continue
-        if team_label and team_label.lower() not in (m.get("question") or "").lower():
-            continue
-        group_title = m.get("groupItemTitle") or ""
-        match = re.search(r"(\d+(?:\.\d+)?)", group_title)
-        if not match:
-            continue
-        line = float(match.group(1))
-        outcomes = _parse_json_field(m.get("outcomes"))
-        token_ids = _parse_json_field(m.get("clobTokenIds"))
-        prices = _parse_json_field(m.get("outcomePrices"))
-        if len(outcomes) != 2 or len(token_ids) != 2 or len(prices) != 2:
-            continue
-        idx = {name.lower(): i for i, name in enumerate(outcomes)}
-        if "over" not in idx or "under" not in idx:
-            continue
-        lines.append(
-            {
-                "line": line,
-                "over_token_id": token_ids[idx["over"]],
-                "under_token_id": token_ids[idx["under"]],
-                "over_price": float(prices[idx["over"]]),
-                "under_price": float(prices[idx["under"]]),
-            }
-        )
-    lines.sort(key=lambda x: x["line"])
-    return lines
 
 
 def _fetch_books_batch(token_ids):

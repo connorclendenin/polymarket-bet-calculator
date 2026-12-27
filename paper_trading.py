@@ -36,11 +36,16 @@ import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
+import confidence
+import fairvalue
 import polymarket
 import rankings
 import store
 
 STARTING_BALANCE = 100.0
+# Stamped on every bet. Pausing and stake sizing only learn from bets made by
+# the current model, so the old stats model's losses don't judge this one.
+MODEL_VERSION = "market-v1"
 FLAT_STAKE = 5.0  # same stake every bet, so calibration isn't confounded by sizing
 MIN_BALANCE_TO_BET = 1.0
 
@@ -145,7 +150,7 @@ def _bump_for_tonight(state, league):
     state["bets"].remove(victim)
     return True
 
-CONFIDENCE_BUCKETS = [(0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 1.01)]
+CONFIDENCE_BUCKETS = [(0.0, 0.2), (0.2, 0.35), (0.35, 0.5), (0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 1.01)]
 
 # A (signal_type, league) combo only gets paused once it's lost money across
 # enough settled bets that it looks like a real pattern, not one bad beat —
@@ -188,6 +193,10 @@ ADAPTIVE_MIN_STAKE_MULT = 0.4
 ADAPTIVE_MAX_STAKE_MULT = 1.75
 
 
+def _settled_by_current_model(state):
+    return [b for b in state["bets"] if b["status"] != "pending" and b.get("model") == MODEL_VERSION]
+
+
 def _flat_stake(state, signal, row, signal_type):
     return FLAT_STAKE
 
@@ -219,7 +228,7 @@ def _adaptive_stake(state, signal, row, signal_type):
     MIN_SEGMENT_SAMPLES gate, which still looks at all-time history —
     pausing a real loser should never un-pause just because its most
     recent handful of bets happened to go well)."""
-    settled = [b for b in state["bets"] if b["status"] != "pending"]
+    settled = _settled_by_current_model(state)
     count, roi_pct = _recent_segment_roi(settled, signal_type, row["league"])
     if count < ADAPTIVE_MIN_SAMPLES or roi_pct is None:
         return FLAT_STAKE
@@ -228,12 +237,9 @@ def _adaptive_stake(state, signal, row, signal_type):
     return round(FLAT_STAKE * multiplier, 4)
 
 
-# `locks`'s own live dip-buying — Connor's explicit ask: a lock-caliber
-# team is still bet immediately when it first qualifies pregame (unchanged
-# default behavior), but once a game is live, `locks` holds off and only
-# bets once the price has dropped at least this much from the earliest
-# price ever observed for that exact outcome — the same team, cheaper than
-# it opened, for a better payout at the same win probability.
+# `locks`'s own live dip-buying — Connor's explicit ask: besides the pregame
+# base bet, buy a lock-level favorite mid-game once it is this much cheaper
+# than the first price seen for it.
 LOCKS_LIVE_DIP_THRESHOLD = 0.03  # 3+ cents, Connor's own example
 
 _PRICE_WATCH_REDIS_KEY = "polymarket-bet-calculator:locks_price_watch"
@@ -274,22 +280,24 @@ def update_price_watch(rows):
     return watch
 
 
-def _locks_live_entry_gate(row, signal, watch):
-    """Pregame: always allow (bet immediately, same as always). Live: only
-    allow once the current price has dropped LOCKS_LIVE_DIP_THRESHOLD
-    below the earliest price this outcome was ever seen at. No tracked
-    history (the game was already live the first time this app ever saw
-    it) falls back to allowing it — there's nothing to compare against."""
+def _live_dip_signal(row, watch):
+    """A team first seen at lock-level odds whose price has since dropped at
+    least LOCKS_LIVE_DIP_THRESHOLD during the game. Paper-only: a falling
+    price usually means the team is playing worse, so this is a rule being
+    tested, not a measured edge, and it isn't shown as a pick."""
     if row.get("status") != "live":
-        return True
-    first = watch.get(f"{row['event_id']}:{signal['outcome']}")
-    if not first:
-        return True
-    return first["price"] - signal["market_price"] >= LOCKS_LIVE_DIP_THRESHOLD
-
-
-def _always_allowed(row, signal, watch):
-    return True
+        return None
+    for o in row.get("outcomes", []):
+        price, first = o.get("best_ask"), watch.get(f"{row['event_id']}:{o['name']}")
+        if not price or not first or o.get("live_prob") is None:
+            continue
+        if (
+            first["price"] >= confidence.LOCK_MIN_CONFIDENCE
+            and price >= confidence.LOCK_MIN_PRICE
+            and round(first["price"] - price, 4) >= LOCKS_LIVE_DIP_THRESHOLD
+        ):
+            return {"outcome": o["name"], "confidence": o["live_prob"], "market_price": price, "basis": "live"}
+    return None
 
 
 def _locks_stake(state, signal, row, signal_type):
@@ -297,9 +305,8 @@ def _locks_stake(state, signal, row, signal_type):
     (same as combined), but a flat FLAT_STAKE for a live dip-buy entry —
     Connor's explicit ask to keep those smaller/more conservative than the
     learned pregame sizing, since a live dip is a different, more
-    opportunistic kind of entry. `_locks_live_entry_gate` already ensures
-    a live lock bet is always a genuine dip-buy, so "live" alone is enough
-    to tell the two apart here."""
+    opportunistic kind of entry. Live lock bets only ever come from
+    _live_dip_signal, so "live" alone tells the two apart here."""
     if row.get("status") == "live":
         return FLAT_STAKE
     return _adaptive_stake(state, signal, row, signal_type)
@@ -312,29 +319,28 @@ def _locks_stake(state, signal, row, signal_type):
 # looser was already discarded before reaching paper_trading at all).
 # `stake_for(state, signal, row, signal_type)` — row/signal_type are only
 # used by the adaptive strategies' sizing; flat-stake strategies ignore them.
-# `extra_lock_gate(row, signal, watch)` — an additional gate lock signals
-# must pass beyond `filter_lock`; only `locks` uses it for anything.
+# `live_dips` — also buys _live_dip_signal entries; only `locks` does.
 STRATEGIES = {
     "underdogs": {
         "label": "Underdogs only — flat $5 stake",
         "filter_underdog": lambda s: True,
         "filter_lock": lambda s: False,
         "stake_for": _flat_stake,
-        "extra_lock_gate": _always_allowed,
+        "live_dips": False,
     },
     "locks": {
         "label": "Locks only — base bet learns from track record pregame, flat $5 on a live dip",
         "filter_underdog": lambda s: False,
         "filter_lock": lambda s: True,
         "stake_for": _locks_stake,
-        "extra_lock_gate": _locks_live_entry_gate,
+        "live_dips": True,
     },
     "combined": {
         "label": "Combined — underdogs + locks, stake learns from this account's own track record",
         "filter_underdog": lambda s: True,
         "filter_lock": lambda s: True,
         "stake_for": _adaptive_stake,
-        "extra_lock_gate": _always_allowed,
+        "live_dips": False,
     },
 }
 
@@ -380,7 +386,7 @@ def _place_one(state, row, signal, signal_type, stake=None):
     stake = min(stake, state["balance"])
     if stake <= 0:
         return None
-    shares = round(stake / price, 4)
+    shares = round(stake / (price + fairvalue.taker_fee(price)), 4)
     bet = {
         "id": uuid.uuid4().hex[:10],
         "event_id": row["event_id"],
@@ -393,6 +399,7 @@ def _place_one(state, row, signal, signal_type, stake=None):
         # future signal type whose outcome label and resolution key differ.
         "settlement_key": signal.get("settlement_key", signal["outcome"]),
         "token_id": signal.get("token_id"),
+        "model": MODEL_VERSION,
         "signal_type": signal_type,  # "underdog" | "lock"
         "game_start": row.get("game_start"),
         "basis": signal.get("basis"),
@@ -444,15 +451,13 @@ def _segment_performance(settled_bets):
     return result
 
 
-def _run_strategy(strategy_id, cfg, underdog_rows, lock_rows, watch):
+def _run_strategy(strategy_id, cfg, all_rows, underdog_rows, lock_rows, watch):
     """Places new bets for one strategy against the current signal set,
     subject to the same gates every strategy gets regardless of its own
     filter/stake rules:
     - a (signal_type, league) combo in RETIRED_SEGMENTS is skipped outright,
       and CFB games must additionally be a ranked matchup
       (_allowed_for_paper_trading); every other league is untouched,
-    - a lock signal must also pass this strategy's own `extra_lock_gate`
-      (only `locks` uses this for anything — its live dip-buying),
     - a (signal_type, league) combo currently flagged `paused` by this
       strategy's own _segment_performance (it has lost money across enough
       of ITS OWN settled bets to trust the pattern — each strategy's pause
@@ -468,7 +473,7 @@ def _run_strategy(strategy_id, cfg, underdog_rows, lock_rows, watch):
     every scan."""
     state = settle_pending_bets(strategy_id)
     placed = []
-    settled = [b for b in state["bets"] if b["status"] != "pending"]
+    settled = _settled_by_current_model(state)
     paused = {
         (s["signal_type"], s["league"]) for s in _segment_performance(settled) if s["paused"]
     }
@@ -506,12 +511,12 @@ def _run_strategy(strategy_id, cfg, underdog_rows, lock_rows, watch):
 
     for row in _soonest_first(lock_rows):
         signal = row.get("lock")
-        if (
-            signal
-            and cfg["filter_lock"](signal)
-            and cfg["extra_lock_gate"](row, signal, watch)
-            and _try_place(row, signal, "lock")
-        ):
+        if signal and cfg["filter_lock"](signal) and _try_place(row, signal, "lock"):
+            break
+
+    for row in _soonest_first(all_rows) if cfg["live_dips"] else []:
+        signal = _live_dip_signal(row, watch)
+        if signal and _try_place(row, signal, "lock"):
             break
 
     if placed:
@@ -532,7 +537,7 @@ def run_all_strategies(all_rows, underdog_rows, lock_rows):
     watch = update_price_watch(all_rows)
     placed = {}
     for strategy_id, cfg in STRATEGIES.items():
-        placed[strategy_id] = _run_strategy(strategy_id, cfg, underdog_rows, lock_rows, watch)
+        placed[strategy_id] = _run_strategy(strategy_id, cfg, all_rows, underdog_rows, lock_rows, watch)
     return placed
 
 
@@ -585,9 +590,10 @@ def get_summary(strategy_id):
             }
         )
 
+    current = _settled_by_current_model(state)
     calibration = []
     for lo, hi in CONFIDENCE_BUCKETS:
-        bucket = [b for b in settled if lo <= b["confidence"] < hi]
+        bucket = [b for b in current if lo <= b["confidence"] < hi]
         if not bucket:
             continue
         actual = sum(1 for b in bucket if b["pnl"] > 0) / len(bucket)
@@ -610,7 +616,7 @@ def get_summary(strategy_id):
         "pending_count": len(pending),
         "history": history,
         "calibration": calibration,
-        "segment_performance": _segment_performance(settled),
+        "segment_performance": _segment_performance(current),
         "bets": sorted(bets, key=lambda b: b["placed_at"], reverse=True),
     }
 

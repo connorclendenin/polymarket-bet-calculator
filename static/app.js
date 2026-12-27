@@ -254,12 +254,12 @@ function underdogCard(r) {
     <div class="opp-card">
       <div>
         <div class="matchup">${r.title} <span class="basis-tag ${s.basis}">${basisTag}</span></div>
-        <div class="sub">${r.league.toUpperCase()} · ${when} · ${s.outcome} trading at ${pct(s.market_price)} on Polymarket</div>
+        <div class="sub">${r.league.toUpperCase()} · ${when} · ${s.outcome} costs ${pct(s.cost)} with fee · DraftKings says ${pct(s.sportsbook_prob)} · +${(s.edge * 100).toFixed(1)}pt after fee</div>
         ${stakeAndPositionNote(r, s)}
       </div>
       <div class="confidence-block">
         <div class="confidence-pct">${pct(s.confidence)}</div>
-        <div class="confidence-label">model confidence</div>
+        <div class="confidence-label">win chance</div>
       </div>
       <div class="metric good">${s.payout_multiplier ? s.payout_multiplier.toFixed(2) + "x" : "—"}</div>
       <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
@@ -276,12 +276,12 @@ function lockCard(r) {
     <div class="opp-card">
       <div>
         <div class="matchup">${r.title} <span class="basis-tag ${l.basis}">${basisTag}</span></div>
-        <div class="sub">${r.league.toUpperCase()} · ${when} · ${l.outcome} priced ${pct(l.market_price)} on Polymarket</div>
+        <div class="sub">${r.league.toUpperCase()} · ${when} · ${l.outcome} costs ${pct(l.cost)} with fee · DraftKings says ${pct(l.sportsbook_prob)} · +${(l.edge * 100).toFixed(1)}pt after fee</div>
         ${stakeAndPositionNote(r, l)}
       </div>
       <div class="confidence-block">
         <div class="confidence-pct">${pct(l.confidence)}</div>
-        <div class="confidence-label">model confidence</div>
+        <div class="confidence-label">win chance</div>
       </div>
       <div class="metric good">${l.payout_multiplier.toFixed(2)}x</div>
       <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
@@ -365,25 +365,6 @@ function trackerCard(r) {
   return t.basis === "per_play" ? trackerCardPerPlay(r, t) : trackerCardScoreBased(r, t);
 }
 
-function propCard(r) {
-  const p = r.prop_bet;
-  const label = p.team ? `${p.team} total` : "Game total";
-  return `
-    <div class="opp-card">
-      <div>
-        <div class="matchup">${r.title}</div>
-        <div class="sub">${r.league.toUpperCase()} · ${fmtTime(r.game_start)} · ${label}: ${p.side} ${p.line} trading at ${pct(p.market_price)} on Polymarket</div>
-        <div class="sub">Model projects ${p.projected} points${p.team ? "" : " total"} → ${pct(p.model_prob)} probability of ${p.side.toLowerCase()}</div>
-      </div>
-      <div class="confidence-block">
-        <div class="confidence-pct">${pct(p.model_prob)}</div>
-        <div class="confidence-label">model probability</div>
-      </div>
-      <div class="metric good">+${(p.edge * 100).toFixed(1)}pt</div>
-      <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
-    </div>`;
-}
-
 function statsRow(label, home, away, fmt) {
   if (home === undefined && away === undefined) return "";
   return `<tr><th>${label}</th><td>${fmt(away)}</td><td>${fmt(home)}</td></tr>`;
@@ -393,13 +374,8 @@ function buildDetailsPanel(row, awayOut, homeOut) {
   const ap = awayOut.profile;
   const hp = homeOut.profile;
   if (!ap || !hp) {
-    const reason =
-      row.model_basis === "basic"
-        ? "season record only (no detailed stats available for this league)"
-        : row.model_basis === "insufficient_data"
-        ? "not enough season data yet (both teams have no games played — too early in the season to model)"
-        : "unavailable";
-    return `<div>Model confidence: ${reason}.</div>`;
+    const reason = row.model_basis === "insufficient_data" ? "No usable price on this game yet." : "No team stats for this matchup.";
+    return `<div>${reason}</div>`;
   }
   const p = (v) => (v === undefined || v === null ? "—" : `${Math.round(v * 100)}%`);
   const n = (v) => (v === undefined || v === null ? "—" : v);
@@ -415,7 +391,7 @@ function buildDetailsPanel(row, awayOut, homeOut) {
         ${statsRow("Avg margin", hp.avg_margin, ap.avg_margin, n)}
       </tbody>
     </table>
-    <div style="margin-top:6px">Model confidence blends season record (50%), home/road split (30%) and last-10 form (20%) via the log5 method, then averages with a scoring-margin estimate. ${row.status === "live" ? "Live estimate reweights toward the current score as the game progresses — a heuristic, not a trained in-game model." : ""}</div>`;
+    <div style="margin-top:6px">Win chance is the market's: Polymarket's midpoint averaged with DraftKings' line when one is posted. These team stats are for context only; in testing on 6,781 games they made the estimate worse.</div>`;
 }
 
 function teamPctRow(outcome, pillPct, pillKind) {
@@ -466,7 +442,7 @@ function renderGameCard(row, template) {
   rowsEl.innerHTML = teamPctRow(away, awayPct, pillKind) + teamPctRow(home, homePct, pillKind);
 
   const legendEl = node.querySelector(".pct-legend");
-  legendEl.innerHTML = isLive ? "Live model estimate" : "Model confidence";
+  legendEl.innerHTML = isLive ? "Live win chance (market)" : (WIN_CHANCE_LABELS[row.model_basis] || "Win chance");
 
   const badgesEl = node.querySelector(".card-badges");
   const badges = [];
@@ -553,60 +529,39 @@ function renderPriorityGames(games) {
   priorityGames.forEach((row) => grid.appendChild(renderGameCard(row, template)));
 }
 
+const WIN_CHANCE_LABELS = {
+  "market+sportsbook": "Win chance (Polymarket + DraftKings)",
+  market: "Win chance (Polymarket only)",
+  sportsbook: "Win chance (DraftKings only)",
+};
+
 // ---------- Parlay builder ----------
-// Connor's explicit ask: a 5- and 10-leg parlay "that may hit", pulling in
-// everything available. Polymarket doesn't list individual player-prop
-// markets at all (checked directly against the live order book while
-// building the NFL totals feature — every NFL market beyond moneyline is a
-// team/game-level total, not a player stat), so "everything" here means
-// every real signal this app actually produces: underdog/lock moneylines
-// plus NFL game/team totals — not a fabricated player-stat leg that has no
-// real market behind it.
+// The likeliest legs, not value picks: each upcoming game's favorite, one
+// per game so the legs are independent and their chances can be multiplied.
+
+const PARLAY_WINDOW_MS = 3 * 24 * 3600 * 1000;
 
 function collectParlayLegs(games) {
-  const legs = [];
-  for (const row of games) {
-    const candidates = [];
-    if (row.underdog_bet) {
-      const s = row.underdog_bet;
-      candidates.push({
-        confidence: s.confidence,
-        price: s.market_price,
-        multiplier: s.payout_multiplier,
-        pickLabel: `${s.outcome} ML (underdog)`,
+  const now = Date.now();
+  return games
+    .filter((row) => {
+      const start = Date.parse(row.game_start);
+      return row.status !== "live" && start > now && start - now < PARLAY_WINDOW_MS;
+    })
+    .map((row) => {
+      const pick = row.outcomes
+        .filter((o) => o.model_prob && o.best_ask)
+        .sort((a, b) => b.model_prob - a.model_prob)[0];
+      return pick && {
+        confidence: pick.model_prob,
+        price: pick.best_ask,
+        multiplier: 1 / pick.best_ask,
+        pickLabel: `${pick.name} to win`,
         row,
-      });
-    }
-    if (row.lock) {
-      const s = row.lock;
-      candidates.push({
-        confidence: s.confidence,
-        price: s.market_price,
-        multiplier: s.payout_multiplier,
-        pickLabel: `${s.outcome} ML (lock)`,
-        row,
-      });
-    }
-    if (row.prop_bet) {
-      const p = row.prop_bet;
-      candidates.push({
-        confidence: p.model_prob,
-        price: p.market_price,
-        multiplier: p.market_price > 0 ? 1 / p.market_price : null,
-        pickLabel: `${p.team || "Game"} total ${p.side} ${p.line}`,
-        row,
-      });
-    }
-    if (!candidates.length) continue;
-    // One leg per game, whichever signal is strongest here — keeps every
-    // leg in the parlay tied to a different game, so the combined
-    // probability below (a straight product) isn't silently overstated by
-    // two correlated markets on the same outcome.
-    candidates.sort((a, b) => b.confidence - a.confidence);
-    legs.push(candidates[0]);
-  }
-  legs.sort((a, b) => b.confidence - a.confidence);
-  return legs;
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.confidence - a.confidence);
 }
 
 function parlayLegCard(leg) {
@@ -619,7 +574,7 @@ function parlayLegCard(leg) {
       </div>
       <div class="confidence-block">
         <div class="confidence-pct">${pct(leg.confidence)}</div>
-        <div class="confidence-label">model confidence</div>
+        <div class="confidence-label">win chance</div>
       </div>
       <div class="metric good">${leg.multiplier ? leg.multiplier.toFixed(2) + "x" : "—"}</div>
       <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
@@ -629,7 +584,7 @@ function parlayLegCard(leg) {
 function buildParlayBlock(legs, legCount, stake) {
   const chosen = legs.slice(0, legCount);
   if (chosen.length < legCount) {
-    return `<div class="empty-state">Only ${chosen.length} independent game${chosen.length === 1 ? "" : "s"} with a real signal right now — not enough for a ${legCount}-leg parlay yet.</div>`;
+    return `<div class="empty-state">Only ${chosen.length} independent game${chosen.length === 1 ? "" : "s"} with a usable price in the next 3 days — not enough for a ${legCount}-leg parlay yet.</div>`;
   }
   const combinedProb = chosen.reduce((p, l) => p * l.confidence, 1);
   const combinedMultiplier = chosen.reduce(
@@ -637,6 +592,7 @@ function buildParlayBlock(legs, legCount, stake) {
     1
   );
   const payout = stake * combinedMultiplier;
+  const expected = stake * combinedProb * combinedMultiplier;
   return `
     <div class="parlay-summary">
       <div class="parlay-summary-metric">
@@ -650,6 +606,10 @@ function buildParlayBlock(legs, legCount, stake) {
       <div class="parlay-summary-metric">
         <div class="confidence-pct">$${payout.toFixed(2)}</div>
         <div class="confidence-label">on a $${stake.toFixed(0)} stake</div>
+      </div>
+      <div class="parlay-summary-metric">
+        <div class="confidence-pct">$${expected.toFixed(2)}</div>
+        <div class="confidence-label">average return, before fees</div>
       </div>
     </div>
     <div class="opp-list">${chosen.map(parlayLegCard).join("")}</div>`;
@@ -668,9 +628,9 @@ function renderParlays(games) {
   const body = document.getElementById("parlay-body");
   const stake = 5;
   body.innerHTML = `
-    <h3 class="parlay-heading">5-leg <span class="hint">top 5 picks across today's games</span></h3>
+    <h3 class="parlay-heading">5-leg <span class="hint">5 likeliest winners, next 3 days</span></h3>
     ${buildParlayBlock(legs, 5, stake)}
-    <h3 class="parlay-heading">10-leg <span class="hint">top 10 picks across today's games</span></h3>
+    <h3 class="parlay-heading">10-leg <span class="hint">10 likeliest winners, next 3 days</span></h3>
     ${buildParlayBlock(legs, 10, stake)}`;
 }
 
@@ -894,10 +854,6 @@ async function refreshScan() {
     setSectionVisible("lock-panel", "nav-lock", locks.length > 0);
     if (locks.length) renderOppList("lock-list", locks, lockCard);
 
-    const props = data.prop_opportunities || [];
-    setSectionVisible("prop-panel", "nav-prop", props.length > 0);
-    if (props.length) renderOppList("prop-list", props, propCard);
-
     latestGames = sortByGameStart(data.games || []);
     renderFilteredGames();
     renderPriorityGames(latestGames);
@@ -1054,7 +1010,7 @@ function usPositionCard(p) {
     const kind = outcomes[0].basis === "live" ? "pct-pill-live" : "pct-pill-model";
     confidenceHtml = `
       <div class="us-position-confidence">
-        <div class="hint">Model's game-winner view${outcomes[0].basis === "live" ? " (live)" : ""} — not a read on this specific bet</div>
+        <div class="hint">Market win chance${outcomes[0].basis === "live" ? " (live)" : ""} — not a read on this specific bet</div>
         <div class="team-pct-rows">${outcomes.map((o) => teamPctRow(o, o.confidence, kind)).join("")}</div>
       </div>`;
   }
@@ -1121,11 +1077,10 @@ function renderUsAccount(data) {
       </div>`;
   const pnlHtml = s
     ? `<div class="stat-tiles">
-        ${pnlTile(s.betting_pnl, "Betting P/L, all time")}
-        ${pnlTile(s.own_money_pnl, "Vs. your own money")}
+        ${pnlTile(s.betting_pnl, "P/L, all time")}
         <div class="stat-tile"><div class="stat-value">$${s.open_value.toFixed(2)}</div><div class="stat-label">Open bets, value now</div></div>
       </div>
-      <div class="chart-caption">Account value $${s.equity.toFixed(2)} (cash + open bets) against $${s.deposits.toFixed(2)} deposited, $${s.withdrawals.toFixed(2)} withdrawn and $${s.bonuses.toFixed(2)} in bonuses. Betting P/L doesn't count bonuses as winnings; "vs. your own money" does.</div>`
+      <div class="chart-caption">Account value $${s.equity.toFixed(2)} (cash + open bets) against $${s.deposits.toFixed(2)} deposited, $${s.withdrawals.toFixed(2)} withdrawn and $${s.bonuses.toFixed(2)} in bonuses.</div>`
     : "";
 
   el.innerHTML = `
