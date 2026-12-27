@@ -10,15 +10,7 @@ import stats
 
 UNDERDOG_EDGE_THRESHOLD = 0.07  # model confidence must beat market price by 7+ points
 
-# Lowered from 0.80 (2026-12-15), alongside stats.py's new Platt-scaling
-# calibration fix: the raw model's confidence numbers were significantly
-# overconfident (see stats.py's _calibrate), so 0.80 on the corrected scale
-# was basically unreachable — the model's own real ceiling, even on its
-# most-confident picks, sits closer to 0.75. Backtested against this app's
-# own 78 historical real lock bets with the new calibration applied
-# retroactively: 0.65 keeps a real, still-selective win rate (73.3% at
-# n=30) rather than silencing the signal almost entirely.
-LOCK_MIN_CONFIDENCE = 0.65  # "high confidence" on the post-calibration scale
+LOCK_MIN_CONFIDENCE = 0.80  # "super high confidence"
 LOCK_MIN_PRICE = 0.55  # below this it's really an underdog play, not a lock
 LOCK_MAX_PRICE = 0.90  # above this the payout is too thin to bother calling out
 

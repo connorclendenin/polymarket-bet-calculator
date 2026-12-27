@@ -257,7 +257,6 @@ def matchup_confidence(league, home_profile, away_profile):
 
     combined_home = 0.6 * log5_home + 0.4 * margin_prob_home
     combined_home = min(max(combined_home, 0.02), 0.98)
-    combined_home = _calibrate(combined_home)
     return combined_home, 1 - combined_home
 
 
@@ -288,7 +287,7 @@ def simple_confidence(home_record, away_record):
         return None, None
     p_home = p_home if p_home is not None else 0.5
     p_away = p_away if p_away is not None else 0.5
-    home_prob = _calibrate(_log5(p_home, p_away))
+    home_prob = _log5(p_home, p_away)
     return home_prob, 1 - home_prob
 
 
@@ -299,35 +298,6 @@ def _sigmoid(x):
 def _logit(p):
     p = min(max(p, 1e-6), 1 - 1e-6)
     return math.log(p / (1 - p))
-
-
-# Platt-scaling calibration correction — fit 2026-12-15 against the
-# paper-trading strategies' own pooled real settled-bet history (252
-# resolved outcomes across all three paper accounts). The raw model was
-# significantly overconfident, especially on underdog picks (predicted
-# ~54-65% win probability, actual win rate only ~22-26% at that same
-# confidence level) and, to a lesser degree, on locks (predicted ~84-95%,
-# actual ~68-76%). Fitted by logistic regression of real win/loss against
-# logit(raw model probability) — standard Platt scaling, 2 parameters, not
-# a trained black box. _CALIBRATION_SLOPE < 1 pulls extreme predictions
-# toward 50/50 harder than mild ones; _CALIBRATION_BIAS is a straight
-# downward shift, since even near-even raw predictions ran well above
-# their actual win rate. Revisit by refitting against a larger/fresher
-# settled-bet sample once enough bets have accumulated under the
-# corrected model to judge it — this is a one-time empirical fit against
-# the data available today, not a permanent constant.
-_CALIBRATION_BIAS = -0.995
-_CALIBRATION_SLOPE = 0.717
-
-
-def _calibrate(p):
-    """Applies the fitted Platt-scaling correction above to a raw model
-    probability, pulling it toward what this exact model's own real track
-    record says actually happens. Clamped the same way the raw model
-    outputs already are, so downstream edge/threshold math never sees 0 or
-    1."""
-    corrected = _sigmoid(_CALIBRATION_BIAS + _CALIBRATION_SLOPE * _logit(p))
-    return min(max(corrected, 0.02), 0.98)
 
 
 _PLAY_FEED_TTL = 15  # genuinely live tracking wants fresher data than the 20s scoreboard poll
@@ -411,7 +381,7 @@ def live_win_prob(league, pregame_prob, score_for, score_against, period):
 
     pregame_logit = _logit(pregame_prob)
     combined_logit = pregame_logit * (1 - elapsed) + score_logit
-    return _calibrate(_sigmoid(combined_logit))
+    return _sigmoid(combined_logit)
 
 
 # --- Game/team totals (O/U) projection ---
