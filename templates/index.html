@@ -40,7 +40,7 @@
 
     <nav class="section-nav" id="section-nav">
       <div class="nav-links">
-        <a href="#priority-panel" class="nav-link" id="nav-priority" hidden>NBA/NFL/CFB</a>
+        <a href="#worth-panel" class="nav-link">Worth betting</a>
         <a href="#parlay-panel" class="nav-link" id="nav-parlay" hidden>Parlay builder</a>
         <a href="#us-account-panel" class="nav-link" id="nav-us-account" hidden>My account</a>
         <a href="#tracker-panel" class="nav-link" id="nav-tracker" hidden>Live tracker</a>
@@ -49,10 +49,9 @@
         <a href="#paper-panel" class="nav-link">Paper trading</a>
         <a href="#arb-panel" class="nav-link">Arbitrage</a>
         {% if odds_configured %}<a href="#value-panel" class="nav-link">Value</a>{% endif %}
-        <a href="#games-panel" class="nav-link">Games</a>
         <a href="#positions-panel" class="nav-link">Positions lookup</a>
       </div>
-      <input type="text" id="matchup-search" class="nav-search" placeholder="Search a matchup or team…">
+      <input type="text" id="matchup-search" class="nav-search" placeholder="Search any game…">
     </nav>
   </div>
 
@@ -70,17 +69,17 @@
         {% endfor %}
       </div>
       <label class="pill-check live-filter"><input type="checkbox" id="live-only-filter"> Live only</label>
-      {% if not odds_configured %}
-      <div class="odds-hint">
-        Sportsbook comparison is off — set <code>ODDS_API_KEY</code> in <code>.env</code> to enable it.
-      </div>
-      {% endif %}
     </section>
 
-    <section class="panel" id="priority-panel" hidden>
-      <h2>NBA · NFL · CFB <span class="hint">sorted by start time</span></h2>
-      <p class="panel-sub">NBA, NFL and CFB, soonest first. Win chance is Polymarket's price averaged with DraftKings' line when one is posted.</p>
-      <div id="priority-grid" class="games-grid"></div>
+    <section class="panel" id="games-panel" hidden>
+      <h2>Search results <span id="game-count" class="hint"></span></h2>
+      <div id="games-grid" class="games-grid"></div>
+    </section>
+
+    <section class="panel" id="worth-panel">
+      <h2>Worth betting on <span id="worth-count" class="hint"></span></h2>
+      <p class="panel-sub">Games where the win chance (Polymarket averaged with DraftKings) beats the price plus the trading fee. NBA, NFL and CFB first, then by start time. To see any other game, search for a team or matchup above.</p>
+      <div id="worth-grid" class="games-grid"></div>
     </section>
 
     <section class="panel" id="us-account-panel" hidden>
@@ -132,11 +131,6 @@
       <div id="value-list" class="opp-list"></div>
     </section>
     {% endif %}
-
-    <section class="panel" id="games-panel">
-      <h2>Games <span id="game-count" class="hint"></span></h2>
-      <div id="games-grid" class="games-grid"></div>
-    </section>
 
     <section class="panel" id="positions-panel">
       <h2>Positions &amp; P/L lookup <span class="hint">(any public polymarket.com address)</span></h2>

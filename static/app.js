@@ -486,47 +486,50 @@ function matchesSearch(row, query) {
     .every((word) => haystack.includes(word));
 }
 
-function renderFilteredGames() {
-  const grid = document.getElementById("games-grid");
+function renderGameCards(gridId, rows) {
+  const grid = document.getElementById(gridId);
   const template = document.getElementById("game-card-template");
-  const searchInput = document.getElementById("matchup-search");
-  const query = searchInput ? searchInput.value.trim() : "";
-  const liveOnlyEl = document.getElementById("live-only-filter");
-  const liveOnly = liveOnlyEl ? liveOnlyEl.checked : false;
+  grid.innerHTML = "";
+  rows.forEach((row) => grid.appendChild(renderGameCard(row, template)));
+}
+
+// The full game list only opens for a search or "Live only"; otherwise the
+// page sticks to the games in "Worth betting on".
+function renderFilteredGames() {
+  const query = document.getElementById("matchup-search").value.trim();
+  const liveOnly = document.getElementById("live-only-filter").checked;
+  document.getElementById("games-panel").hidden = !query && !liveOnly;
+  if (!query && !liveOnly) return;
 
   const filtered = latestGames.filter(
     (row) => matchesSearch(row, query) && (!liveOnly || row.status === "live")
   );
-
-  const filtersActive = query || liveOnly;
-  document.getElementById("game-count").textContent = filtersActive
-    ? `(${filtered.length} of ${latestGames.length})`
-    : `(${latestGames.length})`;
-
-  grid.innerHTML = "";
-  if (filtersActive && !filtered.length) {
-    const reason = query ? `matching "${query}"` : "";
-    const liveReason = liveOnly ? (reason ? " that are live right now" : "live right now") : "";
-    grid.innerHTML = `<div class="empty-state">No games ${reason}${liveReason}.</div>`;
-    return;
+  document.getElementById("game-count").textContent = `(${filtered.length} of ${latestGames.length})`;
+  renderGameCards("games-grid", filtered);
+  if (!filtered.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = `No ${liveOnly ? "live " : ""}games${query ? ` matching "${query}"` : ""}.`;
+    document.getElementById("games-grid").appendChild(empty);
   }
-  filtered.forEach((row) => grid.appendChild(renderGameCard(row, template)));
 }
 
-function renderPriorityGames(games) {
-  const panel = document.getElementById("priority-panel");
-  const navLink = document.getElementById("nav-priority");
-  const priorityGames = games.filter((row) => PRIORITY_LEAGUES.has(row.league));
+// Worth betting = the win chance beats the price plus the trading fee.
+function isWorthBetting(row) {
+  return Boolean(row.underdog_bet || row.lock || (row.value_bets && row.value_bets.length));
+}
 
-  const visible = priorityGames.length > 0;
-  if (panel) panel.hidden = !visible;
-  if (navLink) navLink.hidden = !visible;
-  if (!visible) return;
-
-  const grid = document.getElementById("priority-grid");
-  const template = document.getElementById("game-card-template");
-  grid.innerHTML = "";
-  priorityGames.forEach((row) => grid.appendChild(renderGameCard(row, template)));
+function renderWorthBetting(games) {
+  const worth = games.filter(isWorthBetting);
+  // NBA, NFL and CFB first; each group keeps its start-time order.
+  worth.sort((a, b) => PRIORITY_LEAGUES.has(b.league) - PRIORITY_LEAGUES.has(a.league));
+  document.getElementById("worth-count").textContent = `(${worth.length} of ${games.length} games)`;
+  renderGameCards("worth-grid", worth);
+  if (!worth.length) {
+    const comparable = games.filter((row) => row.model_basis === "market+sportsbook").length;
+    document.getElementById("worth-grid").innerHTML =
+      `<div class="empty-state">Nothing is worth betting right now. ${comparable} games have both a Polymarket price and a DraftKings line, and none is cheap enough to cover the trading fee. Search any team above to see its odds.</div>`;
+  }
 }
 
 const WIN_CHANCE_LABELS = {
@@ -856,7 +859,7 @@ async function refreshScan() {
 
     latestGames = sortByGameStart(data.games || []);
     renderFilteredGames();
-    renderPriorityGames(latestGames);
+    renderWorthBetting(latestGames);
     renderParlays(latestGames);
 
     document.getElementById("last-updated").textContent = data.scan_computed_at
@@ -1251,10 +1254,12 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("league-filters").addEventListener("change", refreshScan);
 
   const searchInput = document.getElementById("matchup-search");
-  searchInput.addEventListener("input", renderFilteredGames);
-  searchInput.addEventListener("focus", () => {
-    // jump to the results so typing from the header isn't searching blind
-    document.getElementById("games-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  searchInput.addEventListener("input", () => {
+    renderFilteredGames();
+    if (searchInput.value.trim()) {
+      // bring the results into view so typing from the header isn't searching blind
+      document.getElementById("games-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   });
 
   document.getElementById("live-only-filter").addEventListener("change", renderFilteredGames);

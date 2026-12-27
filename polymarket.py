@@ -1,6 +1,6 @@
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -19,6 +19,10 @@ LEAGUE_TAGS = {
     "cfb": 100351,
     "cbb": 101178,
 }
+
+# College basketball games no longer carry the cbb tag, only this series. With
+# up to 100 games a day it's fetched soonest-first so tonight's always make it.
+LEAGUE_SERIES = {"cbb": 10470}
 
 _cache = TTLCache()
 _EVENTS_TTL = 300  # game schedule/metadata barely changes within a window; refresh every 5 min
@@ -66,6 +70,17 @@ def _fetch_league_events(league, tag_id, max_pages=3, page_size=100):
     cap: enough for full coverage without hammering Gamma with requests it
     occasionally resets under rapid sequential pagination.
     """
+    if league in LEAGUE_SERIES:
+        earliest = datetime.now(timezone.utc) - timedelta(hours=MAX_LIVE_HOURS)
+        query = {
+            "series_id": LEAGUE_SERIES[league],
+            "order": "startTime",
+            "ascending": "true",
+            "start_time_min": earliest.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    else:
+        query = {"tag_id": tag_id, "order": "startDate", "ascending": "false"}
+
     events = []
     offset = 0
     for page_num in range(max_pages):
@@ -78,9 +93,7 @@ def _fetch_league_events(league, tag_id, max_pages=3, page_size=100):
                 "closed": "false",
                 "limit": page_size,
                 "offset": offset,
-                "order": "startDate",
-                "ascending": "false",
-                "tag_id": tag_id,
+                **query,
             },
         )
         if not page:
