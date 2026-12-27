@@ -8,140 +8,117 @@
   <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='icon-192.png') }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
   <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
-  <meta name="theme-color" content="#0a0a0d">
+  <meta name="theme-color" content="#0b0b0e">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ asset_version('style.css') }}">
 </head>
 <body>
-  <div class="header-sticky">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 36 28" width="16" height="13">
+  <header class="topbar">
+    <a class="brand" href="#bets">
+      <svg viewBox="0 0 36 28" width="20" height="16" aria-hidden="true">
             <defs>
               <linearGradient id="brand-mark-gradient" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="var(--purple)"/>
-                <stop offset="100%" stop-color="var(--purple-dark)"/>
+                <stop offset="0%" stop-color="#a78bfa"/>
+                <stop offset="100%" stop-color="#7c3aed"/>
               </linearGradient>
             </defs>
             <path d="M11 3 L21 25 H1 Z" fill="url(#brand-mark-gradient)"/>
             <path d="M25 9 L35 25 H15 Z" fill="url(#brand-mark-gradient)"/>
           </svg>
-        </span>
-        <span class="brand-name">Bet Calculator</span>
-      </div>
-      <div class="status-line">
-        <span id="last-updated">loading…</span>
-        <label class="live-toggle">
-          <input type="checkbox" id="live-toggle" checked>
-          Auto-refresh
-        </label>
-      </div>
-    </header>
-
-    <nav class="section-nav" id="section-nav">
-      <div class="nav-links">
-        <a href="#worth-panel" class="nav-link">Worth betting</a>
-        <a href="#parlay-panel" class="nav-link" id="nav-parlay" hidden>Parlay builder</a>
-        <a href="#us-account-panel" class="nav-link" id="nav-us-account" hidden>My account</a>
-        <a href="#tracker-panel" class="nav-link" id="nav-tracker" hidden>Live tracker</a>
-        <a href="#underdog-panel" class="nav-link" id="nav-underdog" hidden>Underdogs</a>
-        <a href="#lock-panel" class="nav-link" id="nav-lock" hidden>Locks</a>
-        <a href="#paper-panel" class="nav-link">Paper trading</a>
-        <a href="#arb-panel" class="nav-link">Arbitrage</a>
-        {% if odds_configured %}<a href="#value-panel" class="nav-link">Value</a>{% endif %}
-        <a href="#positions-panel" class="nav-link">Positions lookup</a>
-      </div>
-      <input type="text" id="matchup-search" class="nav-search" placeholder="Search any game…">
+      <span>Bet Calculator</span>
+    </a>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#bets" class="tab-link active">Bets</a>
+      <a href="#account" class="tab-link" id="nav-us-account">Account</a>
+      <a href="#paper" class="tab-link">Paper trading</a>
+      <a href="#lookup" class="tab-link">Lookup</a>
     </nav>
-  </div>
-
-  <div class="disclaimer">
-    Informational only, not financial advice. Win chance comes from Polymarket and DraftKings
-    prices — not a guarantee. This tool never places trades; you execute
-    everything yourself on Polymarket.
-  </div>
+    <input type="search" id="matchup-search" class="search" placeholder="Search any game" aria-label="Search any game" autocomplete="off">
+  </header>
 
   <main>
-    <section class="controls">
-      <div class="league-filters" id="league-filters">
-        {% for league in leagues %}
-        <label class="pill-check"><input type="checkbox" value="{{ league }}" checked> {{ league.upper() }}</label>
-        {% endfor %}
+    <div class="tab" id="tab-bets">
+      <div class="toolbar">
+        <div class="chips" id="league-filters">
+          {% for league in leagues %}
+          <label class="chip"><input type="checkbox" value="{{ league }}" checked>{{ league.upper() }}</label>
+          {% endfor %}
+        </div>
+        <label class="chip chip-live"><input type="checkbox" id="live-only-filter">Live only</label>
       </div>
-      <label class="pill-check live-filter"><input type="checkbox" id="live-only-filter"> Live only</label>
-    </section>
 
-    <section class="panel" id="games-panel" hidden>
-      <h2>Search results <span id="game-count" class="hint"></span></h2>
-      <div id="games-grid" class="games-grid"></div>
-    </section>
+      <section id="games-panel" hidden>
+        <h2>Games <span id="game-count" class="count"></span></h2>
+        <div id="games-grid" class="games-grid"></div>
+      </section>
 
-    <section class="panel" id="worth-panel">
-      <h2>Worth betting on <span id="worth-count" class="hint"></span></h2>
-      <p class="panel-sub">Games where the win chance (Polymarket averaged with DraftKings) beats the price plus the trading fee. NBA, NFL and CFB first, then by start time. To see any other game, search for a team or matchup above.</p>
-      <div id="worth-grid" class="games-grid"></div>
-    </section>
+      <section id="worth-panel">
+        <h2>Worth betting on <span id="worth-count" class="count"></span></h2>
+        <div id="worth-grid" class="games-grid"><div class="empty-state">Checking every game…</div></div>
+        <details class="about" data-key="about-worth">
+          <summary>How games are picked</summary>
+          <p>Win chance is Polymarket's price averaged with DraftKings' line. A game shows up only when that chance beats the price plus the trading fee, so this list is often empty. The edge hasn't been shown to make money yet; paper trading is testing it.</p>
+        </details>
+      </section>
 
-    <section class="panel" id="us-account-panel" hidden>
-      <h2>My polymarket.us account <span class="hint">(read-only, your own API key)</span></h2>
-      <p class="panel-sub">Your real balances and positions, read via your own authenticated API key — never your wallet or any other credential.</p>
-      <div id="us-account-body">Loading…</div>
-    </section>
+      <section id="arb-panel" hidden>
+        <h2>Arbitrage</h2>
+        <p class="section-sub">Both sides together cost less than the $1 payout, before fees.</p>
+        <div id="arb-list" class="opp-list"></div>
+      </section>
 
-    <section class="panel live-panel" id="tracker-panel" hidden>
-      <h2>Live position tracker <span class="hint">(real open positions only)</span></h2>
-      <p class="panel-sub">For any game where you hold a real open polymarket.us position, a live confidence reading tied to your actual side. Where ESPN publishes a real per-play win-probability feed (confirmed: NFL and MLB) it updates with every tracked play, not just whenever the score changes between polls. For NBA/NHL (no per-play feed) it falls back to this app's own score-based live estimate — coarser, but still real and still yours. CFB/CBB aren't modeled at all in this app, so a position there won't show up here.</p>
-      <div id="tracker-list"></div>
-    </section>
+      {% if odds_configured %}
+      <section id="value-panel" hidden>
+        <h2>Value vs. sportsbooks</h2>
+        <p class="section-sub">Priced well below what sportsbooks imply.</p>
+        <div id="value-list" class="opp-list"></div>
+      </section>
+      {% endif %}
+    </div>
 
-    <section class="panel live-panel" id="underdog-panel" hidden>
-      <h2>Smart underdog bets</h2>
-      <p class="panel-sub">Underdogs whose fair win chance (Polymarket averaged with DraftKings) is higher than the price plus the trading fee. Often empty, because the two usually agree to within a cent. This edge hasn't been shown to make money yet; paper trading is testing it.</p>
-      <div id="underdog-list" class="opp-list"></div>
-    </section>
+    <div class="tab" id="tab-account" hidden>
+      <section id="tracker-panel" hidden>
+        <h2><span class="dot-live"></span> Live now</h2>
+        <div id="tracker-list" class="opp-list"></div>
+      </section>
+      <section id="us-account-panel">
+        <div id="us-account-body"><div class="empty-state">Loading…</div></div>
+      </section>
+    </div>
 
-    <section class="panel lock-panel" id="lock-panel" hidden>
-      <h2>Locks</h2>
-      <p class="panel-sub">Favorites with an 80%+ fair win chance that still cost less than that after the fee. Often empty. An 80% favorite loses one time in five.</p>
-      <div id="lock-list" class="opp-list"></div>
-    </section>
+    <div class="tab" id="tab-paper" hidden>
+      <section id="paper-panel">
+        <h2>Paper trading</h2>
+        <p class="section-sub">Three simulated $100 accounts, settled on real results. No real money.</p>
+        <div id="paper-body"><div class="empty-state">Loading…</div></div>
+        <details class="about" data-key="about-paper">
+          <summary>How it works</summary>
+          <p><strong>Underdogs</strong> bets a flat $5 on underdog picks. <strong>Locks</strong> bets on 80%+ favorites, plus a flat $5 when one gets at least 3 cents cheaper mid-game. <strong>Combined</strong> takes both kinds of pick. Locks and Combined bet more on types that have been winning and less on types that have been losing.</p>
+          <p>Only NFL, CFB, NBA and CBB games are bet, soonest first, and every new bet pays the real trading fee. A bet type is paused once it has lost money over 10 or more settled bets. Bets since Dec 27, 2026 use the market-based model, and only those count toward pausing, bet sizes and the accuracy tables.</p>
+          <p>ROI counts settled bets only. Balance also drops while a bet is pending, because that stake is tied up.</p>
+        </details>
+      </section>
+    </div>
 
-    <section class="panel paper-panel" id="paper-panel">
-      <h2>Paper trading — model accuracy test</h2>
-      <p class="panel-sub">Three independent $100 simulated bankrolls, settled against the real game result: <strong>underdogs</strong> (only "Smart underdog" signals, flat $5 stake), <strong>locks</strong> (only "Lock" signals — a pregame bet sizes the same learned way as combined, but it holds off on a live game until the price has dropped 3+ cents from where it first traded, then bets a flat $5 on that dip rather than the learned size), and <strong>combined</strong> (both signal types, stake sizing learns from this account's own settled history — a bet type/league that's been winning gets a bigger stake next time, one that's been losing gets smaller, before a confirmed loser gets paused outright). All three bet on the soonest-starting eligible game first, so results come back fast rather than sitting on far-future games. Scoped to NFL, CFB, NBA, and CBB only — the sports actually traded here; MLB/NHL signals still show elsewhere in the app but no new paper bets are placed in them. Every bet pays the real trading fee. Bets since Dec 27, 2026 use the market-based model, and only those count toward pausing and stake sizing. This exists to measure both whether the win chances are calibrated and, over time, which approach — and whether adapting at all — actually holds up. No real money or orders are ever involved.</p>
-      <div id="paper-body">Loading…</div>
-    </section>
-
-    <section class="panel" id="parlay-panel" hidden>
-      <h2>Parlay builder <span class="hint">likeliest winners, not value picks</span></h2>
-      <p class="panel-sub">The likeliest winners over the next few days, one per game, with the chance they all hit. These maximize the chance of hitting, not value: the average return is below what you stake, and Polymarket charges more on parlays than on single bets.</p>
-      <div id="parlay-body"></div>
-    </section>
-
-    <section class="panel" id="arb-panel">
-      <h2>Arbitrage opportunities</h2>
-      <p class="panel-sub">Buy every outcome for less than the guaranteed $1 payout — risk-free before fees.</p>
-      <div id="arb-list" class="opp-list">Scanning…</div>
-    </section>
-
-    {% if odds_configured %}
-    <section class="panel" id="value-panel">
-      <h2>Value vs. sportsbooks</h2>
-      <p class="panel-sub">Polymarket priced well below the sportsbook-implied probability.</p>
-      <div id="value-list" class="opp-list"></div>
-    </section>
-    {% endif %}
-
-    <section class="panel" id="positions-panel">
-      <h2>Positions &amp; P/L lookup <span class="hint">(any public polymarket.com address)</span></h2>
-      <p class="panel-sub">This looks up a public wallet address on the original crypto-native Polymarket — a different product from polymarket.us, so it won't show your own account above.</p>
-      <div class="wallet-row">
-        <input type="text" id="wallet-address" placeholder="0x a Polymarket wallet address">
-        <button id="wallet-save">Load</button>
-      </div>
-      <div id="positions-body">Enter a wallet address to view positions and P/L for it.</div>
-    </section>
+    <div class="tab" id="tab-lookup" hidden>
+      <section id="positions-panel">
+        <h2>Wallet lookup</h2>
+        <p class="section-sub">Positions and P/L for any public polymarket.com address. Your own polymarket.us account is under Account.</p>
+        <div class="wallet-row">
+          <input type="text" id="wallet-address" placeholder="0x… wallet address" aria-label="Wallet address">
+          <button id="wallet-save">Look up</button>
+        </div>
+        <div id="positions-body"></div>
+      </section>
+    </div>
   </main>
+
+  <footer>
+    <div class="footer-status">
+      <span id="last-updated">Loading…</span>
+      <label><input type="checkbox" id="live-toggle" checked> Auto-refresh</label>
+    </div>
+    <p>Informational only, not financial advice. Win chances come from market prices and aren't a guarantee. This app never places trades.</p>
+  </footer>
 
   <template id="game-card-template">
     <article class="game-card">
@@ -149,12 +126,13 @@
         <span class="league-badge"></span>
         <span class="status-badge"></span>
       </div>
-      <div class="team-pct-rows"></div>
-      <div class="pct-legend"></div>
-      <div class="card-badges"></div>
-      <button class="details-toggle" type="button">Why? ▾</button>
-      <div class="details-panel" hidden></div>
-      <a class="open-link" href="#" target="_blank" rel="noopener">View on Polymarket →</a>
+      <div class="team-rows"></div>
+      <div class="split-bar"><span></span></div>
+      <div class="card-pick"></div>
+      <div class="card-foot">
+        <details class="card-details"><summary></summary><div class="details-panel"></div></details>
+        <a class="open-link" href="#" target="_blank" rel="noopener">Polymarket ↗</a>
+      </div>
     </article>
   </template>
 

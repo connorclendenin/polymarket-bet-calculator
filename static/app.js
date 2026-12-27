@@ -5,9 +5,7 @@ let refreshTimer = null;
 let latestGames = [];
 let latestPaperSummary = null;
 
-// Connor's explicit ask: NBA/NFL/CFB are the leagues he actually bets, so
-// they get their own quick-scan board near the top of the page in addition
-// to showing in the full Games grid below.
+// The leagues Connor bets on; they lead the list.
 const PRIORITY_LEAGUES = new Set(["nba", "nfl", "cfb"]);
 
 function sortByGameStart(rows) {
@@ -63,23 +61,20 @@ function buildInteractiveLineChart(points, opts) {
 
   const pointsData = JSON.stringify(points.map((p) => ({ x: p.x, y: p.y, value: p.value, label: p.label }))).replace(/'/g, "&apos;");
 
-  // Always-on marker + label at the most recent point, so the current
-  // value reads at a glance without needing to hover — Connor's explicit
-  // ask. Labeled above the dot by default, flipped below when the point
-  // sits too close to the top edge to fit a label above it.
+  // The latest point is always marked and labeled, no hover needed. Drawn in
+  // HTML because the svg stretches to fit and would distort text and dots.
   const latest = points[points.length - 1];
-  const labelAbove = latest.y - pad > 16;
-  const labelY = (labelAbove ? latest.y - 12 : latest.y + 20).toFixed(1);
   const latestMarker = `
-    <circle cx="${latest.x.toFixed(1)}" cy="${latest.y.toFixed(1)}" r="4.5" fill="${color}" stroke="var(--surface)" stroke-width="2" vector-effect="non-scaling-stroke" />
-    <text x="${latest.x.toFixed(1)}" y="${labelY}" text-anchor="end" class="chart-latest-label" fill="${color}">${latest.value}</text>`;
+    <div class="chart-latest" style="left:${((latest.x / w) * 100).toFixed(2)}%;top:${((latest.y / h) * 100).toFixed(2)}%;color:${color}">
+      <span class="${latest.y - pad > 16 ? "" : "is-below"}">${latest.value}</span>
+    </div>`;
 
   return `
     <div class="chart-wrap">
       <svg viewBox="0 0 ${w} ${h}" class="pnl-chart interactive-chart" preserveAspectRatio="none" data-points='${pointsData}'>
         <defs>
           <linearGradient id="${chartId}-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${color}" stop-opacity="0.28" />
+            <stop offset="0%" stop-color="${color}" stop-opacity="0.16" />
             <stop offset="100%" stop-color="${color}" stop-opacity="0" />
           </linearGradient>
         </defs>
@@ -87,10 +82,10 @@ function buildInteractiveLineChart(points, opts) {
         ${extraLines}
         <path d="${areaPath}" fill="url(#${chartId}-fill)" stroke="none" />
         <path d="${linePath}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" />
-        ${latestMarker}
         <line class="chart-crosshair" x1="0" y1="${pad}" x2="0" y2="${h - pad}" visibility="hidden" vector-effect="non-scaling-stroke" />
         <circle class="chart-hover-dot" r="4" fill="${color}" visibility="hidden" vector-effect="non-scaling-stroke" />
       </svg>
+      ${latestMarker}
       <div class="chart-tooltip" hidden></div>
     </div>`;
 }
@@ -162,11 +157,23 @@ function initChartInteractivity() {
   });
 }
 
-function setSectionVisible(panelId, navId, visible) {
-  const panel = document.getElementById(panelId);
-  if (panel) panel.hidden = !visible;
-  const navLink = document.getElementById(navId);
-  if (navLink) navLink.hidden = !visible;
+// Replaces an element's content without closing the <details> the user has
+// open; every section re-renders on each 30s refresh.
+function setHtml(el, html) {
+  const open = new Set([...el.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+  el.innerHTML = html;
+  el.querySelectorAll("details").forEach((d) => {
+    if (open.has(d.dataset.key)) d.open = true;
+  });
+}
+
+function showTab() {
+  const target = document.getElementById(`tab-${location.hash.slice(1)}`) || document.getElementById("tab-bets");
+  document.querySelectorAll(".tab").forEach((tab) => (tab.hidden = tab !== target));
+  document.querySelectorAll(".tab-link").forEach((link) =>
+    link.classList.toggle("active", `tab-${link.hash.slice(1)}` === target.id)
+  );
+  window.scrollTo(0, 0);
 }
 
 function fmtTime(iso) {
@@ -189,14 +196,9 @@ function selectedLeagues() {
   );
 }
 
-function renderOppList(elId, rows, metricFn) {
-  const el = document.getElementById(elId);
-  if (!el) return;
-  if (!rows.length) {
-    el.innerHTML = '<div class="empty-state">Nothing right now — checked every tracked game.</div>';
-    return;
-  }
-  el.innerHTML = rows.map((r) => metricFn(r)).join("");
+function renderOppList(panelId, listId, rows, cardFn) {
+  document.getElementById(panelId).hidden = !rows.length;
+  document.getElementById(listId).innerHTML = rows.map(cardFn).join("");
 }
 
 function arbCard(r) {
@@ -207,7 +209,7 @@ function arbCard(r) {
         <div class="sub">${r.league.toUpperCase()} · ${fmtTime(r.game_start)} · buy all outcomes for $${r.arbitrage.cost_to_buy_all_outcomes.toFixed(3)}, payout $1.00</div>
       </div>
       <div class="metric good">+${r.arbitrage.roi_pct.toFixed(2)}%</div>
-      <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
+      <a class="open-link" href="${r.polymarket_url}" target="_blank" rel="noopener">Polymarket ↗</a>
     </div>`;
 }
 
@@ -220,7 +222,7 @@ function valueCard(r) {
         <div class="sub">${r.league.toUpperCase()} · ${best.outcome} priced ${pct(best.polymarket_ask)} on Polymarket vs. ${pct(best.sportsbook_prob)} at sportsbooks</div>
       </div>
       <div class="metric warn">+${(best.edge * 100).toFixed(1)}pt</div>
-      <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
+      <a class="open-link" href="${r.polymarket_url}" target="_blank" rel="noopener">Polymarket ↗</a>
     </div>`;
 }
 
@@ -244,49 +246,7 @@ function stakeAndPositionNote(r, signal) {
   return parts.length ? `<div class="stake-row">${parts.join("")}</div>` : "";
 }
 
-function underdogCard(r) {
-  const s = r.underdog_bet;
-  const basisTag = s.basis === "live" ? "LIVE" : "PRE-GAME";
-  const when = s.basis === "live" && r.live_score
-    ? `${r.live_score.away}-${r.live_score.home} (${r.live_score.detail})`
-    : fmtTime(r.game_start);
-  return `
-    <div class="opp-card">
-      <div>
-        <div class="matchup">${r.title} <span class="basis-tag ${s.basis}">${basisTag}</span></div>
-        <div class="sub">${r.league.toUpperCase()} · ${when} · ${s.outcome} costs ${pct(s.cost)} with fee · DraftKings says ${pct(s.sportsbook_prob)} · +${(s.edge * 100).toFixed(1)}pt after fee</div>
-        ${stakeAndPositionNote(r, s)}
-      </div>
-      <div class="confidence-block">
-        <div class="confidence-pct">${pct(s.confidence)}</div>
-        <div class="confidence-label">win chance</div>
-      </div>
-      <div class="metric good">${s.payout_multiplier ? s.payout_multiplier.toFixed(2) + "x" : "—"}</div>
-      <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
-    </div>`;
-}
 
-function lockCard(r) {
-  const l = r.lock;
-  const basisTag = l.basis === "live" ? "LIVE" : "PRE-GAME";
-  const when = l.basis === "live" && r.live_score
-    ? `${r.live_score.away}-${r.live_score.home} (${r.live_score.detail})`
-    : fmtTime(r.game_start);
-  return `
-    <div class="opp-card">
-      <div>
-        <div class="matchup">${r.title} <span class="basis-tag ${l.basis}">${basisTag}</span></div>
-        <div class="sub">${r.league.toUpperCase()} · ${when} · ${l.outcome} costs ${pct(l.cost)} with fee · DraftKings says ${pct(l.sportsbook_prob)} · +${(l.edge * 100).toFixed(1)}pt after fee</div>
-        ${stakeAndPositionNote(r, l)}
-      </div>
-      <div class="confidence-block">
-        <div class="confidence-pct">${pct(l.confidence)}</div>
-        <div class="confidence-label">win chance</div>
-      </div>
-      <div class="metric good">${l.payout_multiplier.toFixed(2)}x</div>
-      <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
-    </div>`;
-}
 
 function buildTrackerSpark(timeline, matchedSide) {
   const w = 280;
@@ -298,7 +258,7 @@ function buildTrackerSpark(timeline, matchedSide) {
   const xScale = (i) => (i / Math.max(1, vals.length - 1)) * w;
   const yScale = (v) => h - v * h;
   const path = vals.map((v, i) => `${i === 0 ? "M" : "L"}${xScale(i).toFixed(1)},${yScale(v).toFixed(1)}`).join(" ");
-  const lineColor = vals[vals.length - 1] >= 0.5 ? "#2ee6a6" : "#ff5c72";
+  const lineColor = vals[vals.length - 1] >= 0.5 ? "var(--green)" : "var(--red)";
   return `
     <svg viewBox="0 0 ${w} ${h}" class="tracker-spark" preserveAspectRatio="none">
       <line x1="0" y1="${yScale(0.5)}" x2="${w}" y2="${yScale(0.5)}" class="zero-line" />
@@ -318,7 +278,7 @@ function trackerCardPerPlay(r, t) {
     .slice(0, 15)
     .map((p) => {
       const playPct = sideLabel ? p.your_win_pct : p.home_win_pct;
-      const scoreTag = p.scoring_play ? '<span class="basis-tag live">SCORE</span>' : "";
+      const scoreTag = p.scoring_play ? '<span class="tag">Score</span>' : "";
       const when = [p.period, p.clock].filter(Boolean).join(" · ");
       return `
       <div class="play-row">
@@ -332,14 +292,14 @@ function trackerCardPerPlay(r, t) {
   return `
     <div class="opp-card tracker-card">
       <div>
-        <div class="matchup">${r.title} <span class="basis-tag live">LIVE</span></div>
-        <div class="sub">${r.league.toUpperCase()} · ${r.live_score ? `${r.live_score.away}-${r.live_score.home} (${r.live_score.detail})` : ""}${sideLabel ? ` · tracking ${sideLabel}` : " · couldn't confirm which side your position is on — showing home team's win probability instead"}</div>
+        <div class="matchup">${r.title} </div>
+        <div class="sub">${r.league.toUpperCase()} · ${r.live_score ? `${r.live_score.away}-${r.live_score.home} (${r.live_score.detail})` : ""}${sideLabel ? ` · tracking ${sideLabel}` : " · showing the home team, because your side couldn't be confirmed"}</div>
         ${buildTrackerSpark(timeline, !!sideLabel)}
         <div class="play-feed">${plays}</div>
       </div>
-      <div class="confidence-block">
-        <div class="confidence-pct">${pct(currentPct)}</div>
-        <div class="confidence-label">${sideLabel ? "your side" : "home team"} win prob.</div>
+      <div class="big-stat">
+        <div class="big-stat-value">${pct(currentPct)}</div>
+        <div class="stat-label">${sideLabel ? "your side" : "home team"} win chance</div>
       </div>
     </div>`;
 }
@@ -349,13 +309,13 @@ function trackerCardScoreBased(r, t) {
   return `
     <div class="opp-card tracker-card">
       <div>
-        <div class="matchup">${r.title} <span class="basis-tag live">LIVE</span></div>
-        <div class="sub">${r.league.toUpperCase()} · ${r.live_score ? `${r.live_score.away}-${r.live_score.home} (${t.live_detail || r.live_score.detail})` : ""}${sideLabel ? ` · tracking ${sideLabel}` : " · couldn't confirm which side your position is on — showing home team's win probability instead"}</div>
-        <div class="sub muted">No per-play feed for ${r.league.toUpperCase()} — this updates with the score, same as the rest of the app, not with every play.</div>
+        <div class="matchup">${r.title} </div>
+        <div class="sub">${r.league.toUpperCase()} · ${r.live_score ? `${r.live_score.away}-${r.live_score.home} (${t.live_detail || r.live_score.detail})` : ""}${sideLabel ? ` · tracking ${sideLabel}` : " · showing the home team, because your side couldn't be confirmed"}</div>
+        <div class="sub">Follows the market price at each scan.</div>
       </div>
-      <div class="confidence-block">
-        <div class="confidence-pct">${pct(t.current_your_pct)}</div>
-        <div class="confidence-label">${sideLabel ? "your side" : "home team"} win prob.</div>
+      <div class="big-stat">
+        <div class="big-stat-value">${pct(t.current_your_pct)}</div>
+        <div class="stat-label">${sideLabel ? "your side" : "home team"} win chance</div>
       </div>
     </div>`;
 }
@@ -391,84 +351,63 @@ function buildDetailsPanel(row, awayOut, homeOut) {
         ${statsRow("Avg margin", hp.avg_margin, ap.avg_margin, n)}
       </tbody>
     </table>
-    <div style="margin-top:6px">Win chance is the market's: Polymarket's midpoint averaged with DraftKings' line when one is posted. These team stats are for context only; in testing on 6,781 games they made the estimate worse.</div>`;
+    <p>Team stats are context only. The win chance comes from market prices.</p>`;
 }
 
-function teamPctRow(outcome, pillPct, pillKind) {
+function teamPctRow(outcome, winPct, isFavorite) {
   const logo = outcome.logo
     ? `<img class="team-logo" src="${outcome.logo}" alt="">`
-    : `<span class="team-logo team-logo-empty"></span>`;
-  const mkt = outcome.best_ask !== null && outcome.best_ask !== undefined
-    ? `<span class="team-mkt">mkt ${pct(outcome.best_ask)}</span>`
-    : "";
-  const pill = pillPct !== null && pillPct !== undefined
-    ? `<span class="pct-pill ${pillKind}">${pct(pillPct)}</span>`
-    : `<span class="pct-pill pct-pill-empty">—</span>`;
+    : '<span class="team-logo"></span>';
+  const price = outcome.best_ask === null || outcome.best_ask === undefined ? "" : `${Math.round(outcome.best_ask * 100)}¢`;
   return `
-    <div class="team-pct-row">
-      <div class="team-info">
-        ${logo}
-        <span class="team-name">${outcome.name}</span>
-        ${mkt}
-      </div>
-      ${pill}
+    <div class="team-row${isFavorite ? " is-favorite" : ""}">
+      ${logo}
+      <span class="team-name">${outcome.name}</span>
+      <span class="team-price">${price}</span>
+      <span class="team-pct">${pct(winPct)}</span>
     </div>`;
+}
+
+function pickNote(row) {
+  const s = row.lock || row.underdog_bet;
+  if (!s) return "";
+  return `
+    <div class="pick">
+      <strong>${s.outcome}</strong> costs ${(s.cost * 100).toFixed(1)}¢ with the fee and has a ${(s.confidence * 100).toFixed(1)}% chance
+      <span class="pnl-pos">+${(s.edge * 100).toFixed(1)} pts</span>
+    </div>
+    ${stakeAndPositionNote(row, s)}`;
 }
 
 function renderGameCard(row, template) {
   const node = template.content.cloneNode(true);
-  const card = node.querySelector(".game-card");
-
   const away = row.outcomes.find((o) => o.home_away === "away") || row.outcomes[0];
   const home = row.outcomes.find((o) => o.home_away === "home") || row.outcomes[1];
+  const isLive = row.status === "live";
+  const [awayPct, homePct] = [away, home].map((o) => (isLive ? o.live_prob : o.model_prob));
 
   node.querySelector(".league-badge").textContent = row.league.toUpperCase();
-
   const statusEl = node.querySelector(".status-badge");
-  if (row.status === "live") {
-    statusEl.classList.add("is-live");
+  if (isLive) {
     const score = row.live_score ? ` ${row.live_score.away}-${row.live_score.home} · ${row.live_score.detail}` : "";
-    statusEl.innerHTML = `<span class="dot-live"></span> LIVE${score}`;
+    statusEl.classList.add("is-live");
+    statusEl.innerHTML = `<span class="dot-live"></span> Live${score}`;
   } else {
     statusEl.textContent = fmtTime(row.game_start);
   }
 
-  const isLive = row.status === "live" && (away.live_prob !== undefined || home.live_prob !== undefined);
-  const pillKind = isLive ? "pct-pill-live" : "pct-pill-model";
-  const awayPct = isLive ? away.live_prob : away.model_prob;
-  const homePct = isLive ? home.live_prob : home.model_prob;
+  node.querySelector(".team-rows").innerHTML =
+    teamPctRow(away, awayPct, awayPct > homePct) + teamPctRow(home, homePct, homePct > awayPct);
+  const bar = node.querySelector(".split-bar");
+  if (awayPct === undefined) bar.remove();
+  else bar.firstElementChild.style.width = `${awayPct * 100}%`;
+  node.querySelector(".card-pick").innerHTML = pickNote(row);
 
-  const rowsEl = node.querySelector(".team-pct-rows");
-  rowsEl.innerHTML = teamPctRow(away, awayPct, pillKind) + teamPctRow(home, homePct, pillKind);
-
-  const legendEl = node.querySelector(".pct-legend");
-  legendEl.innerHTML = isLive ? "Live win chance (market)" : (WIN_CHANCE_LABELS[row.model_basis] || "Win chance");
-
-  const badgesEl = node.querySelector(".card-badges");
-  const badges = [];
-  if (row.arbitrage) badges.push(`<span class="badge arb">+${row.arbitrage.roi_pct.toFixed(1)}% arb</span>`);
-  if (row.value_bets && row.value_bets.length) badges.push(`<span class="badge value">sportsbook value</span>`);
-  if (row.underdog_bet) badges.push(`<span class="badge underdog">${pct(row.underdog_bet.confidence)} underdog</span>`);
-  if (row.lock) badges.push(`<span class="badge lock">${row.lock.payout_multiplier.toFixed(2)}x lock</span>`);
-  badgesEl.innerHTML = badges.join("");
-
-  const toggle = node.querySelector(".details-toggle");
-  const detailsPanel = node.querySelector(".details-panel");
-  toggle.addEventListener("click", () => {
-    const hidden = detailsPanel.hasAttribute("hidden");
-    if (hidden) {
-      detailsPanel.innerHTML = buildDetailsPanel(row, away, home);
-      detailsPanel.removeAttribute("hidden");
-      toggle.textContent = "Why? ▴";
-    } else {
-      detailsPanel.setAttribute("hidden", "");
-      toggle.textContent = "Why? ▾";
-    }
-  });
-
-  const link = node.querySelector(".open-link");
-  link.href = row.polymarket_url;
-
+  const details = node.querySelector(".card-details");
+  details.dataset.key = `game-${row.event_id}`;
+  details.querySelector("summary").textContent = WIN_CHANCE_SOURCES[row.model_basis] || "No price yet";
+  details.querySelector(".details-panel").innerHTML = buildDetailsPanel(row, away, home);
+  node.querySelector(".open-link").href = row.polymarket_url;
   return node;
 }
 
@@ -486,11 +425,18 @@ function matchesSearch(row, query) {
     .every((word) => haystack.includes(word));
 }
 
-function renderGameCards(gridId, rows) {
+function renderGameCards(gridId, rows, emptyText) {
   const grid = document.getElementById(gridId);
   const template = document.getElementById("game-card-template");
-  grid.innerHTML = "";
-  rows.forEach((row) => grid.appendChild(renderGameCard(row, template)));
+  const open = new Set([...grid.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+  grid.replaceChildren(...rows.map((row) => renderGameCard(row, template)));
+  grid.querySelectorAll("details").forEach((d) => (d.open = open.has(d.dataset.key)));
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = emptyText;
+    grid.appendChild(empty);
+  }
 }
 
 // The full game list only opens for a search or "Live only"; otherwise the
@@ -504,14 +450,12 @@ function renderFilteredGames() {
   const filtered = latestGames.filter(
     (row) => matchesSearch(row, query) && (!liveOnly || row.status === "live")
   );
-  document.getElementById("game-count").textContent = `(${filtered.length} of ${latestGames.length})`;
-  renderGameCards("games-grid", filtered);
-  if (!filtered.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-    empty.textContent = `No ${liveOnly ? "live " : ""}games${query ? ` matching "${query}"` : ""}.`;
-    document.getElementById("games-grid").appendChild(empty);
-  }
+  document.getElementById("game-count").textContent = filtered.length;
+  renderGameCards(
+    "games-grid",
+    filtered,
+    `No ${liveOnly ? "live " : ""}games${query ? ` matching "${query}"` : " right now"}.`
+  );
 }
 
 // Worth betting = the win chance beats the price plus the trading fee.
@@ -523,119 +467,20 @@ function renderWorthBetting(games) {
   const worth = games.filter(isWorthBetting);
   // NBA, NFL and CFB first; each group keeps its start-time order.
   worth.sort((a, b) => PRIORITY_LEAGUES.has(b.league) - PRIORITY_LEAGUES.has(a.league));
-  document.getElementById("worth-count").textContent = `(${worth.length} of ${games.length} games)`;
-  renderGameCards("worth-grid", worth);
-  if (!worth.length) {
-    const comparable = games.filter((row) => row.model_basis === "market+sportsbook").length;
-    document.getElementById("worth-grid").innerHTML =
-      `<div class="empty-state">Nothing is worth betting right now. ${comparable} games have both a Polymarket price and a DraftKings line, and none is cheap enough to cover the trading fee. Search any team above to see its odds.</div>`;
-  }
-}
-
-const WIN_CHANCE_LABELS = {
-  "market+sportsbook": "Win chance (Polymarket + DraftKings)",
-  market: "Win chance (Polymarket only)",
-  sportsbook: "Win chance (DraftKings only)",
-};
-
-// ---------- Parlay builder ----------
-// The likeliest legs, not value picks: each upcoming game's favorite, one
-// per game so the legs are independent and their chances can be multiplied.
-
-const PARLAY_WINDOW_MS = 3 * 24 * 3600 * 1000;
-
-function collectParlayLegs(games) {
-  const now = Date.now();
-  return games
-    .filter((row) => {
-      const start = Date.parse(row.game_start);
-      return row.status !== "live" && start > now && start - now < PARLAY_WINDOW_MS;
-    })
-    .map((row) => {
-      const pick = row.outcomes
-        .filter((o) => o.model_prob && o.best_ask)
-        .sort((a, b) => b.model_prob - a.model_prob)[0];
-      return pick && {
-        confidence: pick.model_prob,
-        price: pick.best_ask,
-        multiplier: 1 / pick.best_ask,
-        pickLabel: `${pick.name} to win`,
-        row,
-      };
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.confidence - a.confidence);
-}
-
-function parlayLegCard(leg) {
-  const r = leg.row;
-  return `
-    <div class="opp-card">
-      <div>
-        <div class="matchup">${r.title}</div>
-        <div class="sub">${r.league.toUpperCase()} · ${fmtTime(r.game_start)} · ${leg.pickLabel} @ ${pct(leg.price)}</div>
-      </div>
-      <div class="confidence-block">
-        <div class="confidence-pct">${pct(leg.confidence)}</div>
-        <div class="confidence-label">win chance</div>
-      </div>
-      <div class="metric good">${leg.multiplier ? leg.multiplier.toFixed(2) + "x" : "—"}</div>
-      <a class="open-btn" href="${r.polymarket_url}" target="_blank" rel="noopener">Open →</a>
-    </div>`;
-}
-
-function buildParlayBlock(legs, legCount, stake) {
-  const chosen = legs.slice(0, legCount);
-  if (chosen.length < legCount) {
-    return `<div class="empty-state">Only ${chosen.length} independent game${chosen.length === 1 ? "" : "s"} with a usable price in the next 3 days — not enough for a ${legCount}-leg parlay yet.</div>`;
-  }
-  const combinedProb = chosen.reduce((p, l) => p * l.confidence, 1);
-  const combinedMultiplier = chosen.reduce(
-    (p, l) => p * (l.multiplier || (l.price > 0 ? 1 / l.price : 1)),
-    1
+  const comparable = games.filter((row) => row.model_basis === "market+sportsbook").length;
+  document.getElementById("worth-count").textContent = worth.length || "";
+  renderGameCards(
+    "worth-grid",
+    worth,
+    `Nothing right now. None of the ${comparable} games with a DraftKings line is cheap enough to beat the trading fee. Search any team to see its odds.`
   );
-  const payout = stake * combinedMultiplier;
-  const expected = stake * combinedProb * combinedMultiplier;
-  return `
-    <div class="parlay-summary">
-      <div class="parlay-summary-metric">
-        <div class="confidence-pct">${pct(combinedProb)}</div>
-        <div class="confidence-label">chance all ${legCount} hit</div>
-      </div>
-      <div class="parlay-summary-metric">
-        <div class="confidence-pct">${combinedMultiplier.toFixed(1)}x</div>
-        <div class="confidence-label">combined payout</div>
-      </div>
-      <div class="parlay-summary-metric">
-        <div class="confidence-pct">$${payout.toFixed(2)}</div>
-        <div class="confidence-label">on a $${stake.toFixed(0)} stake</div>
-      </div>
-      <div class="parlay-summary-metric">
-        <div class="confidence-pct">$${expected.toFixed(2)}</div>
-        <div class="confidence-label">average return, before fees</div>
-      </div>
-    </div>
-    <div class="opp-list">${chosen.map(parlayLegCard).join("")}</div>`;
 }
 
-function renderParlays(games) {
-  const panel = document.getElementById("parlay-panel");
-  const navLink = document.getElementById("nav-parlay");
-  const legs = collectParlayLegs(games);
-
-  const visible = legs.length > 0;
-  if (panel) panel.hidden = !visible;
-  if (navLink) navLink.hidden = !visible;
-  if (!visible) return;
-
-  const body = document.getElementById("parlay-body");
-  const stake = 5;
-  body.innerHTML = `
-    <h3 class="parlay-heading">5-leg <span class="hint">5 likeliest winners, next 3 days</span></h3>
-    ${buildParlayBlock(legs, 5, stake)}
-    <h3 class="parlay-heading">10-leg <span class="hint">10 likeliest winners, next 3 days</span></h3>
-    ${buildParlayBlock(legs, 10, stake)}`;
-}
+const WIN_CHANCE_SOURCES = {
+  "market+sportsbook": "Polymarket + DraftKings",
+  market: "Polymarket only",
+  sportsbook: "DraftKings only",
+};
 
 function buildBalanceChart(history) {
   if (history.length < 2) {
@@ -652,7 +497,7 @@ function buildBalanceChart(history) {
 
   const startY = yScale(history[0].balance);
   const last = history[history.length - 1];
-  const lineColor = last.balance >= history[0].balance ? "#2ee6a6" : "#ff5c72";
+  const lineColor = last.balance >= history[0].balance ? "var(--green)" : "var(--red)";
   const lastSettled = history.filter((p) => p.timestamp).slice(-1)[0];
 
   const points = history.map((p, i) => ({
@@ -672,8 +517,7 @@ function buildBalanceChart(history) {
 
   return `
     ${chart}
-    <div class="chart-axis-labels"><span>Start · $${history[0].balance.toFixed(2)}</span><span>${lastSettled ? fmtTime(lastSettled.timestamp) : ""}</span></div>
-    <div class="chart-caption">Balance after each settled bet (dashed line = starting $100). ${history.length - 1} settled so far — hover the chart for exact values.</div>`;
+    <div class="chart-axis-labels"><span>Start · $${history[0].balance.toFixed(2)}</span><span>${lastSettled ? fmtTime(lastSettled.timestamp) : ""}</span></div>`;
 }
 
 function buildCalibrationTable(calibration) {
@@ -683,20 +527,20 @@ function buildCalibrationTable(calibration) {
   const rows = calibration
     .map((c) => {
       const diff = c.actual_win_rate - c.avg_predicted_confidence;
-      const diffClass = Math.abs(diff) <= 0.1 ? "calib-good" : "calib-bad";
+      const diffClass = Math.abs(diff) <= 0.1 ? "pnl-pos" : "pnl-neg";
       return `
       <tr>
         <td>${c.range}</td>
         <td>${pct(c.avg_predicted_confidence)}</td>
-        <td><span class="calib-bar-track"><span class="calib-bar-fill" style="width:${c.actual_win_rate * 100}%"></span></span>${pct(c.actual_win_rate)}</td>
+        <td>${pct(c.actual_win_rate)}</td>
         <td class="${diffClass}">${diff >= 0 ? "+" : ""}${(diff * 100).toFixed(1)}pt</td>
         <td>${c.count}</td>
       </tr>`;
     })
     .join("");
   return `
-    <table class="calibration-table">
-      <thead><tr><th>Confidence range</th><th>Model predicted</th><th>Actually won</th><th>Diff</th><th># bets</th></tr></thead>
+    <table>
+      <thead><tr><th>Range</th><th>Predicted</th><th>Won</th><th>Gap</th><th>Bets</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 }
@@ -719,13 +563,13 @@ function buildSegmentTable(segments) {
         <td class="${roiClass}">${roiStr}</td>
         <td class="${pnlClass}">${money(s.pnl)}</td>
         <td>${s.count}</td>
-        <td><span class="bet-status ${statusClass}">${statusLabel}</span></td>
+        <td><span class="tag ${statusClass}">${statusLabel}</span></td>
       </tr>`;
     })
     .join("");
   return `
-    <table class="calibration-table">
-      <thead><tr><th>Bet type</th><th>Win rate</th><th>ROI</th><th>P/L</th><th># settled</th><th>Status</th></tr></thead>
+    <table>
+      <thead><tr><th>Bet type</th><th>Win rate</th><th>ROI</th><th>P/L</th><th>Settled</th><th>Status</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 }
@@ -745,7 +589,7 @@ function buildBetHistory(bets) {
         <td>${pct(b.confidence)}</td>
         <td>$${b.price.toFixed(3)}</td>
         <td>$${b.stake.toFixed(2)}</td>
-        <td><span class="bet-status ${b.status}">${b.status}</span></td>
+        <td><span class="tag ${b.status}">${b.status}</span></td>
         <td class="${pnlClass}">${pnlStr}</td>
       </tr>`;
     })
@@ -759,15 +603,15 @@ function buildBetHistory(bets) {
 
 function buildStrategyComparisonTable(strategies) {
   if (!strategies || !strategies.length) return "";
+  const names = Object.fromEntries(ACCOUNT_ORDER);
   const rows = strategies
     .map((s) => {
-      const roiClass = s.roi_pct > 0 ? "pnl-pos" : s.roi_pct < 0 ? "pnl-neg" : "";
-      const isCombined = s.strategy_id === "combined";
+      const roi = s.roi_pct === null ? "—" : `${s.roi_pct >= 0 ? "+" : ""}${s.roi_pct.toFixed(1)}%`;
       return `
-      <tr${isCombined ? ' class="strategy-row-combined"' : ""}>
-        <td>${s.label}</td>
+      <tr>
+        <td><strong>${names[s.strategy_id] || s.label}</strong></td>
         <td>$${s.balance.toFixed(2)}</td>
-        <td class="${roiClass}">${s.roi_pct === null ? "—" : (s.roi_pct >= 0 ? "+" : "") + s.roi_pct.toFixed(1) + "%"}</td>
+        <td class="${s.roi_pct > 0 ? "pnl-pos" : s.roi_pct < 0 ? "pnl-neg" : ""}">${roi}</td>
         <td>${s.win_rate === null ? "—" : pct(s.win_rate)}</td>
         <td>${s.settled_count}</td>
         <td>${s.pending_count}</td>
@@ -775,41 +619,29 @@ function buildStrategyComparisonTable(strategies) {
     })
     .join("");
   return `
-    <h3 class="sub-heading">Account comparison <span class="hint">(three accounts run side by side against the same signals — the only honest way to tell which actually works is real settled bets accumulating over weeks, not a quick tuning pass)</span></h3>
-    <div class="empty-state strategy-caveat">ROI reflects settled bets only — placing a new bet never moves it, only a bet actually winning or losing does. Balance still drops once a stake is committed (that cash is tied up until the game resolves), so balance and ROI can disagree while bets are pending; that's expected, not a bug. Judge an account by its win rate and settled count, not ROI, until settled_count is well into the tens.</div>
-    <table class="calibration-table">
-      <thead><tr><th>Account</th><th>Balance</th><th>ROI</th><th>Win rate</th><th># settled</th><th># pending</th></tr></thead>
+    <div class="card table-wrap"><table>
+      <thead><tr><th>Account</th><th>Balance</th><th>ROI</th><th>Won</th><th>Settled</th><th>Pending</th></tr></thead>
       <tbody>${rows}</tbody>
-    </table>`;
+    </table></div>`;
 }
 
 function buildAccountCard(strategyId, label, data) {
-  const total = data.total_pnl;
-  const stats = `
-    <div class="stat-tiles">
-      <div class="stat-tile"><div class="stat-value ${data.balance >= data.starting_balance ? "pnl-pos" : "pnl-neg"}">$${data.balance.toFixed(2)}</div><div class="stat-label">Current balance</div></div>
-      <div class="stat-tile"><div class="stat-value ${total >= 0 ? "pnl-pos" : "pnl-neg"}">${money(total)}</div><div class="stat-label">Realized P/L</div></div>
-      <div class="stat-tile"><div class="stat-value">${data.win_rate === null ? "—" : pct(data.win_rate)}</div><div class="stat-label">Win rate (${data.settled_count} settled)</div></div>
-      <div class="stat-tile"><div class="stat-value">${data.pending_count}</div><div class="stat-label">Pending bets</div></div>
-    </div>`;
+  const section = (key, title, body) => `
+    <details class="fold" data-key="${strategyId}-${key}"><summary>${title}</summary><div class="table-wrap">${body}</div></details>`;
   return `
-    <div class="account-card" id="account-card-${strategyId}">
-      <h3 class="sub-heading account-card-title">${label}</h3>
-      ${stats}
-      <div class="pnl-chart-wrap">${buildBalanceChart(data.history)}</div>
-      <h4 class="sub-heading">Calibration — predicted confidence vs. actual win rate</h4>
-      ${buildCalibrationTable(data.calibration)}
-      <h4 class="sub-heading">Bet type performance <span class="hint">(paused after 10+ settled bets net-losing — frees that stake for bet types that are actually working)</span></h4>
-      ${buildSegmentTable(data.segment_performance || [])}
-      <h4 class="sub-heading">Bet history</h4>
-      ${buildBetHistory(data.bets)}
+    <div class="card">
+      <h3>${label}</h3>
+      ${buildBalanceChart(data.history)}
+      ${section("calibration", "Predicted vs. actual win rate", buildCalibrationTable(data.calibration))}
+      ${section("segments", "Results by bet type", buildSegmentTable(data.segment_performance || []))}
+      ${section("bets", "Recent bets", buildBetHistory(data.bets))}
     </div>`;
 }
 
 const ACCOUNT_ORDER = [
-  ["underdogs", "Underdogs only"],
-  ["locks", "Locks only"],
-  ["combined", "Combined — learns from losses"],
+  ["underdogs", "Underdogs"],
+  ["locks", "Locks"],
+  ["combined", "Combined"],
 ];
 
 async function refreshPaperTrading() {
@@ -821,9 +653,7 @@ async function refreshPaperTrading() {
     const cards = ACCOUNT_ORDER.map(([id, label]) =>
       data.accounts && data.accounts[id] ? buildAccountCard(id, label, data.accounts[id]) : ""
     ).join("");
-    el.innerHTML = `
-      ${buildStrategyComparisonTable(data.strategy_comparison)}
-      ${cards}`;
+    setHtml(el, `${buildStrategyComparisonTable(data.strategy_comparison)}<div class="paper-grid">${cards}</div>`);
   } catch (err) {
     el.innerHTML = '<div class="empty-state">Couldn\'t load paper trading data.</div>';
   }
@@ -842,31 +672,21 @@ async function refreshScan() {
       return;
     }
 
-    renderOppList("arb-list", data.arbitrage_opportunities || [], arbCard);
-    if (data.odds_configured) renderOppList("value-list", data.value_opportunities || [], valueCard);
+    renderOppList("arb-panel", "arb-list", data.arbitrage_opportunities || [], arbCard);
+    if (data.odds_configured) renderOppList("value-panel", "value-list", data.value_opportunities || [], valueCard);
 
     const tracked = (data.games || []).filter((g) => g.position_tracker);
-    setSectionVisible("tracker-panel", "nav-tracker", tracked.length > 0);
-    if (tracked.length) renderOppList("tracker-list", tracked, trackerCard);
-
-    const underdogs = data.underdog_opportunities || [];
-    setSectionVisible("underdog-panel", "nav-underdog", underdogs.length > 0);
-    if (underdogs.length) renderOppList("underdog-list", underdogs, underdogCard);
-
-    const locks = data.lock_opportunities || [];
-    setSectionVisible("lock-panel", "nav-lock", locks.length > 0);
-    if (locks.length) renderOppList("lock-list", locks, lockCard);
+    renderOppList("tracker-panel", "tracker-list", tracked, trackerCard);
 
     latestGames = sortByGameStart(data.games || []);
     renderFilteredGames();
     renderWorthBetting(latestGames);
-    renderParlays(latestGames);
 
     document.getElementById("last-updated").textContent = data.scan_computed_at
-      ? `data as of ${fmtTime(data.scan_computed_at)} (updated every 5 min)`
-      : `updated ${new Date().toLocaleTimeString()}`;
+      ? `Odds as of ${fmtTime(data.scan_computed_at)}`
+      : `Odds as of ${new Date().toLocaleTimeString()}`;
   } catch (err) {
-    document.getElementById("last-updated").textContent = "update failed, retrying…";
+    document.getElementById("last-updated").textContent = "Update failed, retrying…";
   }
   await refreshPaperTrading();
   refreshUsAccount();
@@ -896,7 +716,7 @@ function buildProfitChart(profitHistory) {
 
   const zeroY = yScale(0);
   const last = profitHistory[n - 1];
-  const lineColor = last.cumulative_profit >= 0 ? "#2ee6a6" : "#ff5c72";
+  const lineColor = last.cumulative_profit >= 0 ? "var(--green)" : "var(--red)";
 
   const chartPoints = profitHistory.map((p, i) => ({
     x: xScale(i),
@@ -917,10 +737,7 @@ function buildProfitChart(profitHistory) {
     ${chart}
     <div class="chart-axis-labels"><span>${fmtTime(profitHistory[0].timestamp)}</span><span>Latest</span></div>
     <div class="chart-caption">
-      Cumulative profit across ${n.toLocaleString()} closing events, counting both bets you sold early and
-      bets that settled, after fees:
-      <strong class="${last.cumulative_profit >= 0 ? "pnl-pos" : "pnl-neg"}">${money(last.cumulative_profit)}</strong>.
-      Open bets aren't in this line. Hover the chart for each one.
+      ${n.toLocaleString()} closed bets, sold early or settled, after fees. Open bets aren't included.
     </div>`;
 }
 
@@ -959,109 +776,85 @@ function buildComparisonChart(capital, paperSummary) {
     w,
     h,
     pad,
-    color: lastPaper >= 0 ? "#2ee6a6" : "#ff5c72",
+    color: lastPaper >= 0 ? "var(--green)" : "var(--red)",
     extraLines: [
       { y: zeroY.toFixed(1), dashed: true },
-      { y: refY.toFixed(1), dashed: true, color: "#a78bfa", width: 1.5 },
+      { y: refY.toFixed(1), dashed: true, color: "var(--accent)", width: 1.5 },
     ],
   });
 
   return `
     ${chart}
     <div class="chart-axis-labels">
-      <span>Paper trading (combined account): ${lastPaper >= 0 ? "+" : ""}${lastPaper.toFixed(1)}%</span>
-      <span>Your real account: ${capital.overall_return_pct >= 0 ? "+" : ""}${capital.overall_return_pct}% (dashed)</span>
+      <span>Paper: ${lastPaper >= 0 ? "+" : ""}${lastPaper.toFixed(1)}%</span>
+      <span>You: ${capital.overall_return_pct >= 0 ? "+" : ""}${capital.overall_return_pct.toFixed(1)}%</span>
     </div>
     <div class="chart-caption">
-      Both shown as % return on capital so they're comparable despite very different bankroll sizes
-      ($100 simulated vs. $${capital.total_net_capital.toFixed(2)} real net deposits). The dashed
-      purple line is your real account's overall return as of today (cash plus open bets vs. net deposits
-      and bonuses) — a single number, not a day-by-day curve, since there's no reliable historical
-      balance snapshot to plot it against at past points in time. Hover the chart for each settled
-      paper bet.
+      Return on money put in. The dashed line is your real account today; the solid line is the combined paper account over time.
     </div>`;
 }
 
-function usPositionWhatCard(p) {
+function usPositionPicks(p) {
   if (p.is_combo && p.legs.length) {
-    const legRows = p.legs
-      .map((l) => `<li><strong>${l.pick || l.team || "—"}</strong>${l.side ? ` <span class="hint">(${l.side})</span>` : ""}${l.matchup ? ` <span class="hint">${l.matchup}</span>` : ""} ${pct(l.prob)}</li>`)
+    const legs = p.legs
+      .map((l) => `
+        <li>
+          <span class="leg-pick">${l.pick || l.team || "—"}${l.side ? ` (${l.side})` : ""}</span>
+          <span class="leg-game">${l.matchup || ""}</span>
+          <span class="leg-pct">${pct(l.prob)}</span>
+        </li>`)
       .join("");
-    return `<ul class="us-position-legs">${legRows}</ul>`;
+    return `<ul class="legs">${legs}</ul>`;
   }
-  const what = p.subject ? `${p.subject} — ${p.outcome || "—"}` : p.outcome || "—";
-  return `<div class="us-position-what">${what}</div>`;
+  return `<div class="position-pick">${[p.subject, p.outcome].filter(Boolean).join(" · ") || "—"}</div>`;
 }
 
 // Hold or sell, by comparing what selling pays now with what holding pays on
 // average. See position_calls.py.
 function usPositionCall(p) {
   if (p.win_prob === null || p.win_prob === undefined || p.hold_value === null) {
-    return '<div class="us-position-call"><span class="hint">No live price, so no win chance or sell call right now.</span></div>';
+    return '<div class="call"><span>No live price, so there\'s no sell call right now.</span></div>';
   }
   const hold = `$${p.hold_value.toFixed(2)}`;
-  const [verdict, why] =
-    p.call === null
-      ? [`Hold unless offered more than ${hold}`, `Holding is worth ${hold} on average. Compare that with the cash-out Polymarket offers after fees; parlay offers aren't visible here.`]
-      : p.call === "sell"
-        ? ["Sell", `Selling now pays about $${p.sell_value.toFixed(2)} after the fee. Holding is worth ${hold} on average.`]
-        : ["Hold", `Holding is worth ${hold} on average. Selling now pays about $${p.sell_value.toFixed(2)} after the fee.`];
-  return `
-    <div class="us-position-call">
-      <div class="us-position-confidence-pill"><span class="pct-pill">${(p.win_prob * 100).toFixed(1)}%</span><span class="hint">confidence</span></div>
-      <div><strong>${verdict}</strong> <div class="hint">${why}</div></div>
-    </div>`;
+  if (p.call === null) {
+    return `<div class="call"><strong>Hold unless offered more than ${hold}</strong><span>That's what holding is worth on average. Compare it with Polymarket's cash-out offer after fees.</span></div>`;
+  }
+  return `<div class="call"><strong>${p.call === "sell" ? "Sell" : "Hold"}</strong><span>Holding is worth ${hold} on average. Selling now pays about $${p.sell_value.toFixed(2)} after the fee.</span></div>`;
 }
 
 function usPositionCard(p) {
   const title = p.is_combo ? `${p.legs.length}-leg parlay` : (p.game && p.game.title) || p.title || "Unknown matchup";
   const isLive = p.game && p.game.status === "live";
-  const qtyStr = p.qty === null || p.qty === undefined ? "—" : p.qty.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  const avgStr = p.avg_price === null || p.avg_price === undefined ? "—" : "$" + p.avg_price.toFixed(3);
-  const costStr = p.cost === null || p.cost === undefined ? "—" : "$" + p.cost.toFixed(2);
-  const realizedStr =
-    p.realized !== null && p.realized !== undefined && p.realized !== 0
-      ? `<span class="${p.realized > 0 ? "pnl-pos" : "pnl-neg"}">realized ${money(p.realized)}</span>`
-      : "";
-
-  let confidenceHtml = "";
-  const outcomes = p.game && p.game.outcomes;
-  if (outcomes && outcomes.length === 2) {
-    const kind = outcomes[0].basis === "live" ? "pct-pill-live" : "pct-pill-model";
-    confidenceHtml = `
-      <div class="us-position-confidence">
-        <div class="hint">Market win chance${outcomes[0].basis === "live" ? " (live)" : ""} — not a read on this specific bet</div>
-        <div class="team-pct-rows">${outcomes.map((o) => teamPctRow(o, o.confidence, kind)).join("")}</div>
-      </div>`;
-  }
-
+  const facts = [
+    p.cost !== null && `Cost $${p.cost.toFixed(2)}`,
+    p.qty !== null && `Pays $${Math.abs(p.qty).toFixed(2)}`,
+    p.avg_price !== null && `Avg ${(p.avg_price * 100).toFixed(1)}¢`,
+    p.realized ? `Realized ${money(p.realized)}` : null,
+  ].filter(Boolean);
   return `
-    <div class="us-position-card">
-      <div class="us-position-header">
-        <span class="us-position-title">${title}</span>
-        ${isLive ? '<span class="status-badge is-live"><span class="dot-live"></span> LIVE</span>' : ""}
-      </div>
-      ${usPositionWhatCard(p)}
+    <article class="position-card">
+      <header>
+        <div>
+          <h4>${title}${isLive ? ' <span class="dot-live"></span>' : ""}</h4>
+          <div class="position-facts">${facts.map((f) => `<span>${f}</span>`).join("")}</div>
+        </div>
+        <div class="big-stat">
+          <div class="big-stat-value">${p.win_prob === null || p.win_prob === undefined ? "—" : `${(p.win_prob * 100).toFixed(1)}%`}</div>
+          <div class="stat-label">Confidence</div>
+        </div>
+      </header>
+      ${usPositionPicks(p)}
       ${usPositionCall(p)}
-      <div class="us-position-stats">
-        <span>${qtyStr} shares</span>
-        <span>avg ${avgStr}</span>
-        <span>cost ${costStr}</span>
-        ${realizedStr}
-      </div>
-      ${confidenceHtml}
-      ${p.game ? `<a class="open-link" href="${p.game.polymarket_url}" target="_blank" rel="noopener">View matchup →</a>` : ""}
-    </div>`;
+    </article>`;
 }
 
 function renderUsAccount(data) {
   const el = document.getElementById("us-account-body");
 
   if (!data.configured) {
-    setSectionVisible("us-account-panel", "nav-us-account", false); // no keys set — don't show an empty/broken section
+    document.getElementById("nav-us-account").hidden = true; // no keys set
     return;
   }
-  setSectionVisible("us-account-panel", "nav-us-account", true);
 
   if (data.error) {
     el.innerHTML = `<div class="empty-state">${data.error}</div>`;
@@ -1071,47 +864,37 @@ function renderUsAccount(data) {
   const balances = data.balances || [];
   const positions = data.positions || [];
 
-  const balanceTiles = balances
-    .map(
-      (b) => `
-      <div class="stat-tile">
-        <div class="stat-value">$${Number(b.currentBalance ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
-        <div class="stat-label">${b.currency || "Balance"}</div>
-      </div>
-      <div class="stat-tile">
-        <div class="stat-value">$${Number(b.buyingPower ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
-        <div class="stat-label">Buying power</div>
-      </div>`
-    )
-    .join("");
-
-  const positionsHtml = positions.length
-    ? `<div class="us-positions-grid">${positions.map(usPositionCard).join("")}</div>`
-    : '<div class="empty-state">No open positions.</div>';
-
   const s = data.pnl_summary;
-  const pnlTile = (value, label) => `
-      <div class="stat-tile">
-        <div class="stat-value ${value >= 0 ? "pnl-pos" : "pnl-neg"}">${money(value)}</div>
-        <div class="stat-label">${label}</div>
-      </div>`;
-  const pnlHtml = s
-    ? `<div class="stat-tiles">
-        ${pnlTile(s.betting_pnl, "P/L, all time")}
-        <div class="stat-tile"><div class="stat-value">$${s.open_value.toFixed(2)}</div><div class="stat-label">Open bets, value now</div></div>
+  const usd = balances.find((b) => b.currency === "USD") || balances[0] || {};
+  const dollars = (v) => `$${Number(v ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const summary = s
+    ? `
+      <div class="hero">
+        <div class="stat-label">P/L, all time</div>
+        <div class="hero-value ${s.betting_pnl >= 0 ? "pnl-pos" : "pnl-neg"}">${money(s.betting_pnl)}</div>
+        <div class="hero-note">${dollars(s.deposits)} deposited · ${dollars(s.withdrawals)} withdrawn · ${dollars(s.bonuses)} in bonuses</div>
       </div>
-      <div class="chart-caption">Account value $${s.equity.toFixed(2)} (cash + open bets) against $${s.deposits.toFixed(2)} deposited, $${s.withdrawals.toFixed(2)} withdrawn and $${s.bonuses.toFixed(2)} in bonuses.</div>`
-    : "";
+      ${statTiles([
+        [dollars(s.equity), "Account value"],
+        [dollars(usd.currentBalance), "Cash"],
+        [dollars(s.open_value), "Open bets, listed value"],
+      ])}`
+    : statTiles([[dollars(usd.currentBalance), "Cash"], [dollars(usd.buyingPower), "Buying power"]]);
 
-  el.innerHTML = `
-    <div class="stat-tiles">${balanceTiles}</div>
-    ${pnlHtml}
-    <h3 class="sub-heading">Open positions</h3>
-    ${positionsHtml}
-    <h3 class="sub-heading">Profit over time</h3>
-    <div class="pnl-chart-wrap">${buildProfitChart(data.profit_history)}</div>
-    <h3 class="sub-heading">Real account vs. paper trading — % return comparison</h3>
-    <div class="pnl-chart-wrap">${buildComparisonChart(data.capital_history, latestPaperSummary)}</div>`;
+  setHtml(el, `
+    ${summary}
+    <h2>Open positions <span class="count">${positions.length || ""}</span></h2>
+    ${positions.length ? `<div class="positions-grid">${positions.map(usPositionCard).join("")}</div>` : '<div class="empty-state">No open positions.</div>'}
+    <h2>Profit over time</h2>
+    <div class="card">${buildProfitChart(data.profit_history)}</div>
+    <h2>Compared with paper trading</h2>
+    <div class="card">${buildComparisonChart(data.capital_history, latestPaperSummary)}</div>`);
+}
+
+function statTiles(tiles) {
+  return `<div class="stats">${tiles
+    .map(([value, label, tone]) => `<div><div class="stat-value ${tone || ""}">${value}</div><div class="stat-label">${label}</div></div>`)
+    .join("")}</div>`;
 }
 
 async function refreshUsAccount() {
@@ -1120,7 +903,6 @@ async function refreshUsAccount() {
     const data = await resp.json();
     renderUsAccount(data);
   } catch (err) {
-    setSectionVisible("us-account-panel", "nav-us-account", true);
     document.getElementById("us-account-body").innerHTML =
       '<div class="empty-state">Couldn\'t reach the account API.</div>';
   }
@@ -1129,24 +911,18 @@ async function refreshUsAccount() {
 function money(v) {
   const n = Number(v);
   const sign = n >= 0 ? "+" : "-";
-  return `${sign}$${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  return `${sign}$${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function buildStatTiles(history, portfolioValue) {
   const realized = history.length ? history[history.length - 1].cumulative_pnl : 0;
   const openValue = portfolioValue || 0;
-  const total = realized + openValue;
-  const tile = (value, label, signed) => `
-    <div class="stat-tile">
-      <div class="stat-value ${signed ? (value >= 0 ? "pnl-pos" : "pnl-neg") : ""}">${signed ? money(value) : `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}</div>
-      <div class="stat-label">${label}</div>
-    </div>`;
-  return `
-    <div class="stat-tiles">
-      ${tile(total, "Est. all-time P/L", true)}
-      ${tile(realized, "Realized cash flow", true)}
-      ${tile(openValue, "Open positions value", false)}
-    </div>`;
+  const tone = (v) => (v >= 0 ? "pnl-pos" : "pnl-neg");
+  return statTiles([
+    [money(realized + openValue), "Est. all-time P/L", tone(realized + openValue)],
+    [money(realized), "Realized cash flow", tone(realized)],
+    [`$${openValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, "Open positions"],
+  ]);
 }
 
 function buildPnlChart(history) {
@@ -1167,7 +943,7 @@ function buildPnlChart(history) {
 
   const zeroY = yScale(0);
   const last = history[history.length - 1];
-  const lineColor = last.cumulative_pnl >= 0 ? "#2ee6a6" : "#ff5c72";
+  const lineColor = last.cumulative_pnl >= 0 ? "var(--green)" : "var(--red)";
   const firstDate = fmtTime(history[0].date);
   const lastDate = fmtTime(last.date);
 
@@ -1189,7 +965,7 @@ function buildPnlChart(history) {
   return `
     ${chart}
     <div class="chart-axis-labels"><span>${firstDate}</span><span>${lastDate}</span></div>
-    <div class="chart-caption">Cumulative realized cash flow from ${history.length.toLocaleString()} trades/redemptions. Open (unresolved) bets show as a temporary dip until they settle — see "Open positions value" above for what's still in play. Hover the chart for exact values.</div>`;
+    <div class="chart-caption">Realized cash flow from ${history.length.toLocaleString()} trades and redemptions. Open bets show as a dip until they settle.</div>`;
 }
 
 function buildPositionBars(positions) {
@@ -1221,7 +997,7 @@ function renderPositions(data) {
   const history = data.pnl_history || [];
 
   const statsHtml = buildStatTiles(history, data.portfolio_value);
-  const chartHtml = `<div class="pnl-chart-wrap">${buildPnlChart(history)}</div>`;
+  const chartHtml = `<div class="card">${buildPnlChart(history)}</div>`;
 
   if (!positions.length) {
     el.innerHTML = `${statsHtml}${chartHtml}<div class="empty-state">No open positions for this address.</div>`;
@@ -1247,12 +1023,12 @@ function renderPositions(data) {
   el.innerHTML = `
     ${statsHtml}
     ${chartHtml}
-    <h3 class="sub-heading">P/L by position</h3>
+    <h2>P/L by position</h2>
     ${barsHtml}
-    <table>
+    <div class="card table-wrap"><table>
       <thead><tr><th>Market</th><th>Side</th><th>Shares</th><th>Avg price</th><th>Current value</th><th>P&L</th></tr></thead>
       <tbody>${rows}</tbody>
-    </table>`;
+    </table></div>`;
 }
 
 async function loadPositions(address) {
@@ -1273,10 +1049,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const searchInput = document.getElementById("matchup-search");
   searchInput.addEventListener("input", () => {
     renderFilteredGames();
-    if (searchInput.value.trim()) {
-      // bring the results into view so typing from the header isn't searching blind
-      document.getElementById("games-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    // Results live on the Bets tab, so a search from anywhere goes there.
+    if (searchInput.value.trim() && document.getElementById("tab-bets").hidden) location.hash = "bets";
   });
 
   document.getElementById("live-only-filter").addEventListener("change", renderFilteredGames);
@@ -1301,6 +1075,8 @@ document.addEventListener("DOMContentLoaded", () => {
     loadPositions(address);
   });
 
+  window.addEventListener("hashchange", showTab);
+  showTab();
   initChartInteractivity();
   refreshScan();
   refreshUsAccount();
