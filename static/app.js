@@ -369,12 +369,14 @@ function teamPctRow(outcome, winPct, isFavorite) {
 }
 
 function pickNote(row) {
-  const s = row.lock || row.underdog_bet;
+  const s = row.lock || row.underdog_bet || row.confident_pick;
   if (!s) return "";
+  const stake = 10;
+  const average = stake * (s.confidence / s.cost - 1);
   return `
     <div class="pick">
-      <strong>${s.outcome}</strong> costs ${(s.cost * 100).toFixed(1)}¢ with the fee and has a ${(s.confidence * 100).toFixed(1)}% chance
-      <span class="pnl-pos">+${(s.edge * 100).toFixed(1)} pts</span>
+      <div><strong>${s.outcome}</strong> · $${stake} wins <strong>$${(stake * (1 / s.cost - 1)).toFixed(2)}</strong></div>
+      <div>Average result per $${stake}: <span class="${average >= 0 ? "pnl-pos" : "pnl-neg"}">${money(average)}</span></div>
     </div>
     ${stakeAndPositionNote(row, s)}`;
 }
@@ -458,21 +460,16 @@ function renderFilteredGames() {
   );
 }
 
-// Worth betting = the win chance beats the price plus the trading fee.
-function isWorthBetting(row) {
-  return Boolean(row.underdog_bet || row.lock || (row.value_bets && row.value_bets.length));
-}
-
-function renderWorthBetting(games) {
-  const worth = games.filter(isWorthBetting);
+// Likely winners that still pay well; thresholds are in confidence.py.
+function renderConfidentPicks(games) {
+  const picks = games.filter((row) => row.confident_pick);
   // NBA, NFL and CFB first; each group keeps its start-time order.
-  worth.sort((a, b) => PRIORITY_LEAGUES.has(b.league) - PRIORITY_LEAGUES.has(a.league));
-  const comparable = games.filter((row) => row.model_basis === "market+sportsbook").length;
-  document.getElementById("worth-count").textContent = worth.length || "";
+  picks.sort((a, b) => PRIORITY_LEAGUES.has(b.league) - PRIORITY_LEAGUES.has(a.league));
+  document.getElementById("worth-count").textContent = picks.length || "";
   renderGameCards(
     "worth-grid",
-    worth,
-    `Nothing right now. None of the ${comparable} games with a DraftKings line is cheap enough to beat the trading fee. Search any team to see its odds.`
+    picks,
+    "No upcoming game has both a 60% win chance and a $4 profit on a $10 bet right now. Search any team to see its odds."
   );
 }
 
@@ -680,7 +677,7 @@ async function refreshScan() {
 
     latestGames = sortByGameStart(data.games || []);
     renderFilteredGames();
-    renderWorthBetting(latestGames);
+    renderConfidentPicks(latestGames);
 
     document.getElementById("last-updated").textContent = data.scan_computed_at
       ? `Odds as of ${fmtTime(data.scan_computed_at)}`

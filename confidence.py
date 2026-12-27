@@ -11,6 +11,11 @@ import stats
 MIN_NET_EDGE = 0.01
 
 LOCK_MIN_CONFIDENCE = 0.80
+
+# The main list, by Connor's request: likely winners that still pay well.
+# These are the bar for being shown, not evidence of an edge.
+CONFIDENT_MIN_PROB = 0.60
+CONFIDENT_MIN_PROFIT = 0.40  # profit per $1 staked, after the fee
 LOCK_MIN_PRICE = 0.55  # below this it's really an underdog play, not a lock
 LOCK_MAX_PRICE = 0.90  # above this the payout is too thin to bother calling out
 
@@ -99,26 +104,40 @@ def attach_live_score(row, game):
         }
 
 
-def _signal(row, outcome):
-    """A buyable edge, or None. Needs the sportsbook line: without it the fair
-    price is just Polymarket's own midpoint, which can never beat the ask."""
+def _priced_pick(row, outcome):
+    """What one outcome costs with the fee against its win chance, or None.
+    Needs the sportsbook line: without it the fair price is just Polymarket's
+    own midpoint, which can never beat the ask."""
     price = outcome.get("best_ask")
     if row["status"] == "live" or not price or row["model_basis"] != "market+sportsbook":
         return None
     cost = price + fairvalue.taker_fee(price)
-    edge = outcome["model_prob"] - cost
-    if edge < MIN_NET_EDGE:
-        return None
     return {
         "outcome": outcome["name"],
         "confidence": outcome["model_prob"],
         "sportsbook_prob": outcome["sportsbook_prob"],
         "market_price": price,
         "cost": round(cost, 4),
-        "edge": round(edge, 4),
+        "edge": round(outcome["model_prob"] - cost, 4),
         "basis": "pregame",
         "payout_multiplier": round(1 / cost, 3),
     }
+
+
+def _signal(row, outcome):
+    pick = _priced_pick(row, outcome)
+    return pick if pick and pick["edge"] >= MIN_NET_EDGE else None
+
+
+def attach_confident_pick(row):
+    for o in row["outcomes"]:
+        pick = _priced_pick(row, o)
+        if (
+            pick
+            and pick["confidence"] >= CONFIDENT_MIN_PROB
+            and pick["payout_multiplier"] >= 1 + CONFIDENT_MIN_PROFIT
+        ):
+            row["confident_pick"] = pick
 
 
 def attach_underdog_bet(row):

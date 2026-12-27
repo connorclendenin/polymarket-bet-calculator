@@ -209,6 +209,7 @@ def _run_scan(leagues):
             confidence.attach_live_score(row, game)
             confidence.attach_underdog_bet(row)
             confidence.attach_lock(row)
+            confidence.attach_confident_pick(row)
             confidence.attach_bet_sizing(row, buying_power)
             confidence.attach_your_position(row, game, us_positions)
             confidence.attach_position_tracker(row)
