@@ -1,4 +1,5 @@
 import hashlib
+import math
 import os
 from datetime import datetime, timezone
 
@@ -348,14 +349,23 @@ def _clean_us_position(slug, position, cached_rows):
     title = meta.get("title") or (legs[0].get("title") if legs else "") or ""
     subject = (meta.get("subject") or {}).get("name")  # player name, for a player prop
 
+    # On a game-winner leg, `outcome` is already the team that has to win;
+    # "No" there only means the contract is held from its short side.
     leg_summaries = [
         {
             "team": (leg.get("team") or {}).get("alias") or (leg.get("team") or {}).get("name"),
             "pick": leg.get("outcome"),
-            "side": (leg.get("outcomeSide") or "").replace("OUTCOME_SIDE_", "").title(),
+            "side": None
+            if (leg.get("slug") or "").startswith("aec-")
+            else (leg.get("outcomeSide") or "").replace("OUTCOME_SIDE_", "").title(),
+            "matchup": leg.get("title"),
+            "prob": _decimal_field(leg, "indicativePrice"),
         }
         for leg in legs
     ]
+    combo_prob = None
+    if leg_summaries and all(l["prob"] is not None for l in leg_summaries):
+        combo_prob = math.prod(l["prob"] for l in leg_summaries)
 
     try:
         qty = float(position["netPositionDecimal"])
@@ -369,6 +379,8 @@ def _clean_us_position(slug, position, cached_rows):
         "outcome": meta.get("outcome"),
         "is_combo": bool(legs),
         "legs": leg_summaries,
+        "combo_prob": combo_prob,
+        "value": _decimal_field(position, "cashValue"),
         "qty": qty,
         "avg_price": _decimal_field(position, "avgPx"),
         "cost": _decimal_field(position, "cost"),
@@ -378,7 +390,7 @@ def _clean_us_position(slug, position, cached_rows):
         "updated_at": position.get("updateTime"),
     }
 
-    matched = confidence.match_us_position_to_game(title, cached_rows)
+    matched = None if legs else confidence.match_us_position_to_game(title, cached_rows)
     if matched:
         cleaned["game"] = {
             "title": matched.get("title"),
@@ -419,13 +431,15 @@ def api_us_account():
         msg = f"API request failed: {exc}" + (f" | body: {detail}" if detail else "")
         return jsonify({"configured": True, "error": msg}), 502
 
+    raw_positions = summary.get("positions") or {}
     cached_rows = _cached_scan_rows()
     summary["positions"] = [
-        _clean_us_position(slug, p, cached_rows) for slug, p in (summary.get("positions") or {}).items()
+        _clean_us_position(slug, p, cached_rows) for slug, p in raw_positions.items()
     ]
 
     capital_history = None
     profit_history = None
+    pnl_summary = None
     try:
         buying_power = us_api.fetch_buying_power()
         usd_balance = next(
@@ -433,7 +447,8 @@ def api_us_account():
             buying_power,
         )
         activities = us_api.fetch_activities()
-        capital_history = performance.build_us_capital_series(activities, usd_balance)
+        pnl_summary = performance.build_us_pnl_summary(activities, usd_balance, raw_positions)
+        capital_history = performance.build_us_capital_series(activities, pnl_summary["equity"])
         profit_history = performance.build_us_profit_series(activities)
     except Exception:
         pass  # these charts are best-effort; balances/positions still return without them
@@ -443,6 +458,7 @@ def api_us_account():
             "configured": True,
             "capital_history": capital_history,
             "profit_history": profit_history,
+            "pnl_summary": pnl_summary,
             **summary,
         }
     )

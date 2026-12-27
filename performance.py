@@ -120,46 +120,73 @@ def build_us_capital_series(activities, current_balance):
     }
 
 
-# --- polymarket.us account: realized profit ---
+# --- polymarket.us account: profit ---
 #
-# The capital-flow reconstruction above exists because TRADE activities
-# don't cleanly label which side is the account's own. ACTIVITY_TYPE_
-# POSITION_RESOLUTION activities sidestep that entirely: each carries an
-# `afterPosition.realized` field — the account's own already-computed,
-# correctly-signed realized P/L for that one position once it closes. No
-# reconstruction or direction-guessing needed; this is a genuine real
-# profit series, sourced from polymarket.us's own numbers. It only ever
-# updates when a position actually resolves, so it's a step curve, not a
-# mark-to-market one — an open position's unrealized P/L never appears
-# here until it closes (same convention as the public-wallet P/L chart).
+# Bets leave the account two ways and both have to be counted: sold early
+# (a TRADE carrying `realizedPnl`, already net of fees) or held to
+# settlement (a POSITION_RESOLUTION, whose `realized` leaves out the fees
+# paid to open the position). `realized` is cumulative and includes earlier
+# partial sales, so only its change at settlement is added.
+
+
+def _money(field):
+    try:
+        return float((field or {}).get("value") or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0.0
 
 
 def build_us_profit_series(activities):
-    events = [a for a in activities if a.get("type") == "ACTIVITY_TYPE_POSITION_RESOLUTION"]
+    events = []
+    for a in activities:
+        if a.get("type") == "ACTIVITY_TYPE_TRADE":
+            trade = a.get("trade") or {}
+            if not trade.get("realizedPnl"):
+                continue  # an opening buy — nothing realized yet
+            own = trade.get("aggressor" if trade.get("isAggressor") else "passive") or {}
+            title = (own.get("marketMetadata") or {}).get("title") or "Parlay"
+            events.append((trade.get("createTime") or "", _money(trade["realizedPnl"]), f"{title} (sold)"))
+        elif a.get("type") == "ACTIVITY_TYPE_POSITION_RESOLUTION":
+            res = a.get("positionResolution") or {}
+            before, after = res.get("beforePosition") or {}, res.get("afterPosition") or {}
+            pnl = _money(after.get("realized")) - _money(before.get("realized")) - _money(before.get("fees"))
+            title = (after.get("marketMetadata") or {}).get("title") or "Parlay"
+            events.append((after.get("updateTime") or "", pnl, f"{title} (settled)"))
 
-    def _update_time(a):
-        return a.get("positionResolution", {}).get("afterPosition", {}).get("updateTime") or ""
-
-    events.sort(key=_update_time)
-
-    realized_by_position = {}
-    points = []
-    for a in events:
-        after = a.get("positionResolution", {}).get("afterPosition") or {}
-        realized = after.get("realized") or {}
-        try:
-            value = float(realized["value"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        key = after.get("positionId") or (after.get("marketMetadata") or {}).get("slug")
-        realized_by_position[key] = value
-        running = round(sum(realized_by_position.values()), 4)
-        title = (after.get("marketMetadata") or {}).get("title") or "Position resolved"
-        points.append(
-            {
-                "timestamp": after.get("updateTime"),
-                "cumulative_profit": running,
-                "label": title,
-            }
-        )
+    events.sort(key=lambda e: e[0])
+    points, running = [], 0.0
+    for timestamp, pnl, label in events:
+        running += pnl
+        points.append({"timestamp": timestamp, "cumulative_profit": round(running, 4), "label": label})
     return points
+
+
+def build_us_pnl_summary(activities, cash, positions):
+    """Total P/L from the account's own current value, not from replaying
+    trades: (cash + open bets at today's price) minus money put in."""
+    totals = {"deposits": 0.0, "withdrawals": 0.0, "bonuses": 0.0}
+    for a in activities:
+        kind = a.get("type")
+        if kind not in US_CASH_IN_TYPES | US_CASH_OUT_TYPES:
+            continue
+        amount = _money(a["accountBalanceChange"]["amount"])
+        if kind in US_CASH_OUT_TYPES:
+            totals["withdrawals"] += amount
+        elif "DEPOSIT" in kind:
+            totals["deposits"] += amount
+        else:
+            totals["bonuses"] += amount
+    open_value = sum(_money(p.get("cashValue")) for p in positions.values())
+    open_cost = sum(_money(p.get("cost")) for p in positions.values())
+    equity = cash + open_value
+    own_money = totals["deposits"] - totals["withdrawals"]
+    summary = {
+        **totals,
+        "cash": cash,
+        "open_value": open_value,
+        "open_pnl": open_value - open_cost,
+        "equity": equity,
+        "betting_pnl": equity - own_money - totals["bonuses"],
+        "own_money_pnl": equity - own_money,
+    }
+    return {k: round(v, 2) for k, v in summary.items()}

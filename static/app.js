@@ -958,12 +958,10 @@ function buildProfitChart(profitHistory) {
     ${chart}
     <div class="chart-axis-labels"><span>${fmtTime(profitHistory[0].timestamp)}</span><span>Latest</span></div>
     <div class="chart-caption">
-      Cumulative realized profit from ${n.toLocaleString()} resolved position${n === 1 ? "" : "s"}:
+      Cumulative profit across ${n.toLocaleString()} closing events, counting both bets you sold early and
+      bets that settled, after fees:
       <strong class="${last.cumulative_profit >= 0 ? "pnl-pos" : "pnl-neg"}">${money(last.cumulative_profit)}</strong>.
-      Sourced directly from polymarket.us's own per-position realized P/L — not reconstructed from
-      raw trades, so there's no ambiguity about which side of a matched trade is yours. An open
-      (unresolved) position doesn't appear here until it settles — see "Open positions" above for
-      what's still in play. Hover the chart for each resolved position.
+      Open bets aren't in this line. Hover the chart for each one.
     </div>`;
 }
 
@@ -1018,8 +1016,8 @@ function buildComparisonChart(capital, paperSummary) {
     <div class="chart-caption">
       Both shown as % return on capital so they're comparable despite very different bankroll sizes
       ($100 simulated vs. $${capital.total_net_capital.toFixed(2)} real net deposits). The dashed
-      purple line is your real account's overall return as of today (today's balance vs. total net
-      deposits) — a single number, not a day-by-day curve, since there's no reliable historical
+      purple line is your real account's overall return as of today (cash plus open bets vs. net deposits
+      and bonuses) — a single number, not a day-by-day curve, since there's no reliable historical
       balance snapshot to plot it against at past points in time. Hover the chart for each settled
       paper bet.
     </div>`;
@@ -1028,9 +1026,12 @@ function buildComparisonChart(capital, paperSummary) {
 function usPositionWhatCard(p) {
   if (p.is_combo && p.legs.length) {
     const legRows = p.legs
-      .map((l) => `<li>${l.team || "—"} <strong>${l.pick || "—"}</strong>${l.side ? ` <span class="hint">(${l.side})</span>` : ""}</li>`)
+      .map((l) => `<li><strong>${l.pick || l.team || "—"}</strong>${l.side ? ` <span class="hint">(${l.side})</span>` : ""}${l.matchup ? ` <span class="hint">${l.matchup}</span>` : ""} ${pct(l.prob)}</li>`)
       .join("");
-    return `<ul class="us-position-legs">${legRows}</ul>`;
+    const chance = p.combo_prob === null || p.combo_prob === undefined
+      ? ""
+      : `<div class="us-position-what">${(p.combo_prob * 100).toFixed(1)}% chance all ${p.legs.length} hit <span class="hint">at current market prices</span></div>`;
+    return `${chance}<ul class="us-position-legs">${legRows}</ul>`;
   }
   const what = p.subject ? `${p.subject} — ${p.outcome || "—"}` : p.outcome || "—";
   return `<div class="us-position-what">${what}</div>`;
@@ -1069,6 +1070,7 @@ function usPositionCard(p) {
         <span>${qtyStr} shares</span>
         <span>avg ${avgStr}</span>
         <span>cost ${costStr}</span>
+        ${p.value === null || p.value === undefined ? "" : `<span>worth now $${p.value.toFixed(2)}</span>`}
         ${realizedStr}
       </div>
       ${confidenceHtml}
@@ -1111,8 +1113,24 @@ function renderUsAccount(data) {
     ? `<div class="us-positions-grid">${positions.map(usPositionCard).join("")}</div>`
     : '<div class="empty-state">No open positions.</div>';
 
+  const s = data.pnl_summary;
+  const pnlTile = (value, label) => `
+      <div class="stat-tile">
+        <div class="stat-value ${value >= 0 ? "pnl-pos" : "pnl-neg"}">${money(value)}</div>
+        <div class="stat-label">${label}</div>
+      </div>`;
+  const pnlHtml = s
+    ? `<div class="stat-tiles">
+        ${pnlTile(s.betting_pnl, "Betting P/L, all time")}
+        ${pnlTile(s.own_money_pnl, "Vs. your own money")}
+        <div class="stat-tile"><div class="stat-value">$${s.open_value.toFixed(2)}</div><div class="stat-label">Open bets, value now</div></div>
+      </div>
+      <div class="chart-caption">Account value $${s.equity.toFixed(2)} (cash + open bets) against $${s.deposits.toFixed(2)} deposited, $${s.withdrawals.toFixed(2)} withdrawn and $${s.bonuses.toFixed(2)} in bonuses. Betting P/L doesn't count bonuses as winnings; "vs. your own money" does.</div>`
+    : "";
+
   el.innerHTML = `
     <div class="stat-tiles">${balanceTiles}</div>
+    ${pnlHtml}
     <h3 class="sub-heading">Open positions</h3>
     ${positionsHtml}
     <h3 class="sub-heading">Profit over time</h3>
