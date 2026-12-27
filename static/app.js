@@ -987,17 +987,34 @@ function usPositionWhatCard(p) {
     const legRows = p.legs
       .map((l) => `<li><strong>${l.pick || l.team || "—"}</strong>${l.side ? ` <span class="hint">(${l.side})</span>` : ""}${l.matchup ? ` <span class="hint">${l.matchup}</span>` : ""} ${pct(l.prob)}</li>`)
       .join("");
-    const chance = p.combo_prob === null || p.combo_prob === undefined
-      ? ""
-      : `<div class="us-position-what">${(p.combo_prob * 100).toFixed(1)}% chance all ${p.legs.length} hit <span class="hint">at current market prices</span></div>`;
-    return `${chance}<ul class="us-position-legs">${legRows}</ul>`;
+    return `<ul class="us-position-legs">${legRows}</ul>`;
   }
   const what = p.subject ? `${p.subject} — ${p.outcome || "—"}` : p.outcome || "—";
   return `<div class="us-position-what">${what}</div>`;
 }
 
+// Hold or sell, by comparing what selling pays now with what holding pays on
+// average. See position_calls.py.
+function usPositionCall(p) {
+  if (p.win_prob === null || p.win_prob === undefined || p.hold_value === null) {
+    return '<div class="us-position-call"><span class="hint">No live price, so no win chance or sell call right now.</span></div>';
+  }
+  const hold = `$${p.hold_value.toFixed(2)}`;
+  const [verdict, why] =
+    p.call === null
+      ? [`Hold unless offered more than ${hold}`, `Holding is worth ${hold} on average. Compare that with the cash-out Polymarket offers after fees; parlay offers aren't visible here.`]
+      : p.call === "sell"
+        ? ["Sell", `Selling now pays about $${p.sell_value.toFixed(2)} after the fee. Holding is worth ${hold} on average.`]
+        : ["Hold", `Holding is worth ${hold} on average. Selling now pays about $${p.sell_value.toFixed(2)} after the fee.`];
+  return `
+    <div class="us-position-call">
+      <div class="us-position-confidence-pill"><span class="pct-pill">${(p.win_prob * 100).toFixed(1)}%</span><span class="hint">confidence</span></div>
+      <div><strong>${verdict}</strong> <div class="hint">${why}</div></div>
+    </div>`;
+}
+
 function usPositionCard(p) {
-  const title = (p.game && p.game.title) || p.title || "Unknown matchup";
+  const title = p.is_combo ? `${p.legs.length}-leg parlay` : (p.game && p.game.title) || p.title || "Unknown matchup";
   const isLive = p.game && p.game.status === "live";
   const qtyStr = p.qty === null || p.qty === undefined ? "—" : p.qty.toLocaleString(undefined, { maximumFractionDigits: 2 });
   const avgStr = p.avg_price === null || p.avg_price === undefined ? "—" : "$" + p.avg_price.toFixed(3);
@@ -1025,11 +1042,11 @@ function usPositionCard(p) {
         ${isLive ? '<span class="status-badge is-live"><span class="dot-live"></span> LIVE</span>' : ""}
       </div>
       ${usPositionWhatCard(p)}
+      ${usPositionCall(p)}
       <div class="us-position-stats">
         <span>${qtyStr} shares</span>
         <span>avg ${avgStr}</span>
         <span>cost ${costStr}</span>
-        ${p.value === null || p.value === undefined ? "" : `<span>worth now $${p.value.toFixed(2)}</span>`}
         ${realizedStr}
       </div>
       ${confidenceHtml}

@@ -14,6 +14,7 @@ import oddsapi
 import paper_trading
 import performance
 import polymarket
+import position_calls
 import store
 import us_api
 
@@ -329,7 +330,10 @@ def _clean_us_position(slug, position, cached_rows):
     meta = position.get("marketMetadata") or {}
     legs = position.get("comboLegDetails") or []
     title = meta.get("title") or (legs[0].get("title") if legs else "") or ""
-    subject = (meta.get("subject") or {}).get("name")  # player name, for a player prop
+    # Player for a prop, team for a future; a game winner already names its pick.
+    subject = (meta.get("subject") or {}).get("name")
+    if not subject and meta.get("outcome") in ("Yes", "No"):
+        subject = (meta.get("team") or {}).get("name")
 
     # On a game-winner leg, `outcome` is already the team that has to win;
     # "No" there only means the contract is held from its short side.
@@ -341,7 +345,7 @@ def _clean_us_position(slug, position, cached_rows):
             if (leg.get("slug") or "").startswith("aec-")
             else (leg.get("outcomeSide") or "").replace("OUTCOME_SIDE_", "").title(),
             "matchup": leg.get("title"),
-            "prob": _decimal_field(leg, "indicativePrice"),
+            "prob": position_calls.leg_prob(leg),
         }
         for leg in legs
     ]
@@ -361,8 +365,7 @@ def _clean_us_position(slug, position, cached_rows):
         "outcome": meta.get("outcome"),
         "is_combo": bool(legs),
         "legs": leg_summaries,
-        "combo_prob": combo_prob,
-        "value": _decimal_field(position, "cashValue"),
+        **position_calls.evaluate(slug, position, combo_prob),
         "qty": qty,
         "avg_price": _decimal_field(position, "avgPx"),
         "cost": _decimal_field(position, "cost"),

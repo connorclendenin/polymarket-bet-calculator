@@ -135,6 +135,16 @@ def fetch_activities(limit=100, max_entries=3000):
     return _cache.get_or_set("activities", _ACTIVITIES_TTL, _load)
 
 
+def fetch_quote(slug):
+    """Best bid/ask for one market, or None (parlays have no public book)."""
+    try:
+        return _cache.get_or_set(
+            f"quote:{slug}", _ACCOUNT_TTL, lambda: _get(f"/v1/markets/{slug}/bbo")["marketData"]
+        )
+    except (requests.exceptions.RequestException, KeyError, ValueError):
+        return None
+
+
 def get_account_summary():
     return {
         "balances": fetch_balances(),

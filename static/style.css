@@ -432,6 +432,9 @@ main {
   color: var(--text-dim); display: flex; flex-direction: column; gap: 3px;
 }
 
+.us-position-call { display: flex; align-items: center; gap: 14px; margin: 12px 0; font-size: 13.5px; }
+.us-position-call .hint { display: block; margin: 2px 0 0; }
+.us-position-confidence-pill { flex: none; text-align: center; }
 .us-position-stats {
   display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px;
   color: var(--text-faint-solid); font-weight: 600; margin-bottom: 10px;
