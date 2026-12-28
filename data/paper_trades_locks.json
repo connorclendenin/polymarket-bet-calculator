@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 86.18,
+  "balance": 81.18,
   "bets": [
     {
       "id": "d6a641b966",
@@ -1057,6 +1057,29 @@
       "payout": 6.876,
       "pnl": 1.8565,
       "polymarket_url": "https://polymarket.com/event/nfl-sea-sf-2026-11-29"
+    },
+    {
+      "id": "0aa8b2e08b",
+      "event_id": "1553167",
+      "league": "nba",
+      "title": "Wizards vs. Cavaliers",
+      "outcome": "Cavaliers",
+      "settlement_key": "Cavaliers",
+      "token_id": null,
+      "model": "market-v1",
+      "signal_type": "lock",
+      "game_start": "2026-12-27T23:00:00+00:00",
+      "basis": "live",
+      "confidence": 0.715,
+      "price": 0.72,
+      "stake": 5.0,
+      "shares": 6.7369,
+      "placed_at": "2026-12-28T00:16:38.561676+00:00",
+      "status": "pending",
+      "settled_at": null,
+      "payout": null,
+      "pnl": null,
+      "polymarket_url": "https://polymarket.com/event/nba-was-cle-2026-12-27"
     }
   ]
 }
