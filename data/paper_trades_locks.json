@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 82.9169,
+  "balance": 88.4677,
   "bets": [
     {
       "id": "d6a641b966",
@@ -1098,10 +1098,10 @@
       "stake": 5.0,
       "shares": 5.5508,
       "placed_at": "2026-12-29T01:17:22.956497+00:00",
-      "status": "pending",
-      "settled_at": null,
-      "payout": null,
-      "pnl": null,
+      "status": "won",
+      "settled_at": "2026-12-29T08:28:50.975080+00:00",
+      "payout": 5.5508,
+      "pnl": 0.5508,
       "polymarket_url": "https://polymarket.com/event/cbb-stetsn-cark-2026-12-28"
     }
   ]
