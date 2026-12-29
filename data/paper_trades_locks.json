@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 81.18,
+  "balance": 82.9169,
   "bets": [
     {
       "id": "d6a641b966",
@@ -1075,11 +1075,34 @@
       "stake": 5.0,
       "shares": 6.7369,
       "placed_at": "2026-12-28T00:16:38.561676+00:00",
+      "status": "won",
+      "settled_at": "2026-12-28T02:33:12.657846+00:00",
+      "payout": 6.7369,
+      "pnl": 1.7369,
+      "polymarket_url": "https://polymarket.com/event/nba-was-cle-2026-12-27"
+    },
+    {
+      "id": "7b4bcb9902",
+      "event_id": "1558533",
+      "league": "cbb",
+      "title": "Stetson Hatters vs. Central Arkansas Bears",
+      "outcome": "Central Arkansas Bears",
+      "settlement_key": "Central Arkansas Bears",
+      "token_id": null,
+      "model": "market-v1",
+      "signal_type": "lock",
+      "game_start": "2026-12-29T00:30:00+00:00",
+      "basis": "live",
+      "confidence": 0.885,
+      "price": 0.89,
+      "stake": 5.0,
+      "shares": 5.5508,
+      "placed_at": "2026-12-29T01:17:22.956497+00:00",
       "status": "pending",
       "settled_at": null,
       "payout": null,
       "pnl": null,
-      "polymarket_url": "https://polymarket.com/event/nba-was-cle-2026-12-27"
+      "polymarket_url": "https://polymarket.com/event/cbb-stetsn-cark-2026-12-28"
     }
   ]
 }
