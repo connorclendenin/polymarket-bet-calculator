@@ -1,6 +1,6 @@
 {
   "starting_balance": 100.0,
-  "balance": 88.4677,
+  "balance": 83.4677,
   "bets": [
     {
       "id": "d6a641b966",
@@ -1103,6 +1103,29 @@
       "payout": 5.5508,
       "pnl": 0.5508,
       "polymarket_url": "https://polymarket.com/event/cbb-stetsn-cark-2026-12-28"
+    },
+    {
+      "id": "6ca90ec71c",
+      "event_id": "1569937",
+      "league": "cbb",
+      "title": "Northern New Mexico Eagles vs. New Mexico Lobos",
+      "outcome": "New Mexico Lobos",
+      "settlement_key": "New Mexico Lobos",
+      "token_id": null,
+      "model": "market-v1",
+      "signal_type": "lock",
+      "game_start": "2026-12-30T02:00:00+00:00",
+      "basis": "live",
+      "confidence": 0.69,
+      "price": 0.7,
+      "stake": 5.0,
+      "shares": 6.9147,
+      "placed_at": "2026-12-30T02:58:11.721029+00:00",
+      "status": "pending",
+      "settled_at": null,
+      "payout": null,
+      "pnl": null,
+      "polymarket_url": "https://polymarket.com/event/cbb-nnme-nmx-2026-12-29"
     }
   ]
 }
